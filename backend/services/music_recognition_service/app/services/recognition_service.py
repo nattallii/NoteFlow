@@ -1,0 +1,67 @@
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import forbidden, not_found
+from app.integrations.music_project_client import MusicProjectClient, MusicProjectClientError
+from app.models.recognition_task import RecognitionTask
+from app.repositories.recognition_repository import RecognitionRepository
+
+
+class RecognitionService:
+    def __init__(self, db: AsyncSession):
+        self.repo = RecognitionRepository(db)
+        self.project_client = MusicProjectClient()
+
+    async def create(self, project_id: uuid.UUID, file_id: uuid.UUID, user_id: int) -> RecognitionTask:
+        try:
+            metadata = await self.project_client.get_file(project_id, file_id, user_id)
+        except MusicProjectClientError as exc:
+            raise forbidden("File") from exc
+
+        active = await self.repo.active_for_file(file_id)
+        if active is not None:
+            from fastapi import HTTPException, status
+            raise HTTPException(status.HTTP_409_CONFLICT, "An active recognition task already exists")
+
+        filename = str(metadata["original_filename"])
+        extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        task = RecognitionTask(
+            user_id=user_id,
+            project_id=project_id,
+            file_id=file_id,
+            status="pending",
+            original_filename=filename[:255],
+            input_format=extension,
+            omr_engine="audiveris",
+        )
+        return await self.repo.add(task)
+
+    async def get(self, task_id: uuid.UUID, user_id: int) -> RecognitionTask:
+        task = await self.repo.get_owned(task_id, user_id)
+        if task is None:
+            raise not_found("Recognition task")
+        return task
+
+    async def retry(self, task_id: uuid.UUID, user_id: int) -> RecognitionTask:
+        task = await self.get(task_id, user_id)
+        if task.status != "failed":
+            from fastapi import HTTPException, status
+            raise HTTPException(status.HTTP_409_CONFLICT, "Only failed tasks can be retried")
+        try:
+            await self.project_client.get_file(task.project_id, task.file_id, task.user_id)
+        except MusicProjectClientError as exc:
+            raise not_found("Original file") from exc
+        task.status = "pending"
+        task.error_message = None
+        task.result_id = None
+        await self.repo.db.commit()
+        await self.repo.db.refresh(task)
+        return task
+
+    async def delete(self, task_id: uuid.UUID, user_id: int) -> None:
+        task = await self.get(task_id, user_id)
+        if task.result:
+            from app.services.storage_service import StorageService
+            StorageService().delete_by_path(task.result.musicxml_storage_path)
+        await self.repo.delete(task)

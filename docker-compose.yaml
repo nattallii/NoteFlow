@@ -1,6 +1,171 @@
 name: noteflow
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: noteflow_redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  music_recognition_db:
+    image: postgres:16
+    container_name: music_recognition_db
+    environment:
+      POSTGRES_DB: recognitiondb
+      POSTGRES_USER: recognitionuser
+      POSTGRES_PASSWORD: recognitionpass
+    volumes:
+      - music_recognition_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recognitionuser -d recognitiondb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  music_editor_db:
+    image: postgres:16
+    container_name: music_editor_db
+    environment:
+      POSTGRES_DB: editordb
+      POSTGRES_USER: editoruser
+      POSTGRES_PASSWORD: editorpass
+    volumes:
+      - music_editor_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U editoruser -d editordb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  music_editor_export_service:
+    build:
+      context: ./backend/services/music-editor-export-service
+      dockerfile: Dockerfile
+    container_name: music_editor_export_service
+    volumes:
+      - music_editor_data:/data/editor
+    env_file:
+      - ./backend/services/music-editor-export-service/.env
+    depends_on:
+      music_editor_db:
+        condition: service_healthy
+      music_recognition_service:
+        condition: service_started
+    ports:
+      - "8004:8000"
+    command: >
+      sh -c "
+      alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  music_recognition_service:
+    build:
+      context: ./backend/services/music_recognition_service
+      dockerfile: Dockerfile
+    container_name: music_recognition_service
+    volumes:
+      - ./backend/services/music_recognition_service:/app
+      - music_recognition_results:/data/results
+    env_file:
+      - ./backend/services/music_recognition_service/.env
+    depends_on:
+      music_recognition_db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      music_project_service:
+        condition: service_started
+    ports:
+      - "8003:8000"
+    command: >
+      sh -c "
+      alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+
+  music_recognition_worker:
+    build:
+      context: ./backend/services/music_recognition_service
+      dockerfile: Dockerfile
+    container_name: music_recognition_worker
+    volumes:
+      - ./backend/services/music_recognition_service:/app
+      - music_recognition_results:/data/results
+    env_file:
+      - ./backend/services/music_recognition_service/.env
+    depends_on:
+      music_recognition_db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      music_project_service:
+        condition: service_started
+    command: celery -A app.workers.recognition_tasks worker --loglevel=INFO --concurrency=1
+
+  music_project_db:
+    image: postgres:16
+    container_name: music_project_db
+    environment:
+      POSTGRES_DB: musicdb
+      POSTGRES_USER: musicuser
+      POSTGRES_PASSWORD: musicpass
+    volumes:
+      - music_project_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U musicuser -d musicdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: minio
+    environment:
+      MINIO_ROOT_USER: noteflow-minio
+      MINIO_ROOT_PASSWORD: change-this-local-minio-secret
+    volumes:
+      - minio_data:/data
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  music_project_service:
+    build:
+      context: ./backend/services/music_project_service
+      dockerfile: Dockerfile
+    container_name: music_project_service
+    volumes:
+      - ./backend/services/music_project_service:/app
+    env_file:
+      - ./backend/services/music_project_service/.env
+    depends_on:
+      music_project_db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "8002:8000"
+    command: >
+      sh -c "
+      alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+
   # Auth Database
   auth_db:
     image: postgres:16
@@ -40,3 +205,9 @@ services:
 
 volumes:
   auth_db_data:
+  music_project_db_data:
+  music_recognition_db_data:
+  music_recognition_results:
+  minio_data:
+  music_editor_db_data:
+  music_editor_data:

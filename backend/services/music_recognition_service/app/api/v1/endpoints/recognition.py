@@ -1,0 +1,106 @@
+import hmac
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import get_current_user_id, verify_internal_api_key
+from app.db.session import get_db
+from app.schemas.recognition import (
+    CreateRecognitionRequest,
+    InternalCreateRecognitionRequest,
+    RecognitionResultResponse,
+    RecognitionTaskOut,
+)
+from app.services.recognition_service import RecognitionService
+from app.services.storage_service import StorageService
+from app.workers.recognition_tasks import process_recognition_task
+
+router = APIRouter(prefix="/recognition", tags=["recognition"])
+
+
+@router.post("", response_model=RecognitionTaskOut, status_code=status.HTTP_201_CREATED)
+async def create_recognition(
+    payload: CreateRecognitionRequest,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    task = await RecognitionService(db).create(payload.project_id, payload.file_id, user_id)
+    process_recognition_task.delay(str(task.id))
+    return task
+
+
+@router.post("/internal", response_model=RecognitionTaskOut, status_code=status.HTTP_201_CREATED)
+async def create_recognition_internal(
+    payload: InternalCreateRecognitionRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_internal_api_key),
+):
+    task = await RecognitionService(db).create(payload.project_id, payload.file_id, payload.user_id)
+    process_recognition_task.delay(str(task.id))
+    return task
+
+
+@router.get("/{recognition_id}", response_model=RecognitionTaskOut)
+async def get_recognition(
+    recognition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    return await RecognitionService(db).get(recognition_id, user_id)
+
+
+@router.get("/{recognition_id}/result", response_model=RecognitionResultResponse)
+async def get_recognition_result(
+    recognition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    task = await RecognitionService(db).get(recognition_id, user_id)
+    if task.status != "completed":
+        if task.status in {"pending", "processing"}:
+            raise HTTPException(status.HTTP_202_ACCEPTED, "Recognition is not complete")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, task.error_message or "Recognition failed")
+    if task.result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recognition result not found")
+    return RecognitionResultResponse(task_status=task.status, result=task.result)
+
+
+@router.get("/{recognition_id}/download")
+async def download_recognition(
+    recognition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    task = await RecognitionService(db).get(recognition_id, user_id)
+    if task.status != "completed" or task.result is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Recognition result is not available")
+    path = Path(task.result.musicxml_storage_path)
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "MusicXML result not found")
+    return Response(
+        content=path.read_bytes(),
+        media_type="application/vnd.recordare.musicxml+xml",
+        headers={"Content-Disposition": f'attachment; filename="{task.result.result_filename}"'},
+    )
+
+
+@router.post("/{recognition_id}/retry", response_model=RecognitionTaskOut)
+async def retry_recognition(
+    recognition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    task = await RecognitionService(db).retry(recognition_id, user_id)
+    process_recognition_task.delay(str(task.id))
+    return task
+
+
+@router.delete("/{recognition_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_recognition(
+    recognition_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    await RecognitionService(db).delete(recognition_id, user_id)

@@ -1,0 +1,73 @@
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ImportScoreRequest(BaseModel):
+    recognition_id: uuid.UUID
+
+
+class ScoreResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: int
+    project_id: uuid.UUID | None
+    recognition_result_id: uuid.UUID
+    title: str
+    current_version_id: uuid.UUID | None
+    draft_revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ScoreContentResponse(BaseModel):
+    score_id: uuid.UUID
+    revision: int
+    musicxml: str
+
+
+class NoteUpdateRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+    pitch: str | None = None
+    octave: int | None = Field(default=None, ge=0, le=9)
+    accidental: Literal["sharp", "flat", "natural", "double-sharp", "double-flat"] | None = None
+    quarter_length: float | None = Field(default=None, gt=0)
+
+
+class RestUpdateRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+    quarter_length: float = Field(gt=0)
+
+
+class AddNoteRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+    measure_number: int = Field(ge=1)
+    part_id: str | None = None
+    pitch: str = Field(min_length=2, max_length=16)
+    quarter_length: float = Field(gt=0)
+
+
+class AddRestRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+    measure_number: int = Field(ge=1)
+    part_id: str | None = None
+    quarter_length: float = Field(gt=0)
+
+
+class ElementResponse(BaseModel):
+    id: str
+    kind: Literal["note", "rest", "chord"]
+    pitch: str | None = None
+    octave: int | None = None
+    quarter_length: float
+    measure_number: int
+    part_id: str
+
+
+class ScoreContentStructure(BaseModel):
+    revision: int
+    parts: list[dict]
+    notes_and_rests: list[ElementResponse]

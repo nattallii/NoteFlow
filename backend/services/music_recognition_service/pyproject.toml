@@ -1,0 +1,33 @@
+[project]
+name = "music-recognition-service"
+version = "0.1.0"
+description = "Optical music recognition and MusicXML generation service"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "fastapi>=0.125.0",
+  "uvicorn[standard]>=0.38.0",
+  "sqlalchemy[asyncio]>=2.0.45",
+  "alembic>=1.17.2",
+  "asyncpg>=0.30.0",
+  "psycopg[binary]>=3.3.2",
+  "pydantic-settings>=2.12.0",
+  "pyjwt>=2.10.1",
+  "httpx>=0.28.1",
+  "celery>=5.5.3",
+  "redis>=6.4.0",
+  "opencv-python-headless>=4.12.0",
+  "Pillow>=11.0.0",
+  "numpy>=2.2.0",
+  "pdf2image>=1.17.0",
+  "music21>=9.7.1",
+  "loguru>=0.7.3",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.25.0",
+  "pytest-cov>=7.0.0",
+  "aiosqlite>=0.20.0",
+  "httpx>=0.28.1",
+]

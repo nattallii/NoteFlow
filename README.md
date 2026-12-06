@@ -11,7 +11,10 @@ NoteFlow uses a microservices-oriented architecture:
 - A React frontend provides the user interface.
 - A FastAPI authentication service manages registration, login, JWT tokens,
   password security, and account data.
-- PostgreSQL stores authentication data.
+- A FastAPI Music Project Service manages projects and sheet-music files.
+- A FastAPI Music Recognition Service runs Audiveris through Celery workers.
+- Separate PostgreSQL databases store authentication, project, and recognition metadata.
+- SeaweedFS provides an S3-compatible local object-storage endpoint for files.
 - Docker Compose runs the services consistently across development
   environments.
 
@@ -68,9 +71,16 @@ cd noteflow
 
 ### 2. Run with Docker
 
-Configure `backend/services/auth_service/.env` before starting the containers.
-An example is available at
-[`backend/services/auth_service/.env.example`](backend/services/auth_service/.env.example).
+Configure these environment files before starting the containers:
+
+- `backend/services/auth_service/.env` from its `.env.example`
+- `backend/services/music_project_service/.env` from its `.env.example`
+- `backend/services/music_recognition_service/.env` from its `.env.example`
+- `backend/services/music_project_service/seaweedfs/.env` from its `.env.example`
+
+Set the Music Project Service `JWT_SECRET` to the same value as the Auth
+Service. Keep the two SeaweedFS S3 credentials in sync with the corresponding
+`MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the Music Project Service `.env`.
 
 From the project root, run:
 
@@ -78,8 +88,9 @@ From the project root, run:
 docker compose up --build -d
 ```
 
-This builds the Auth Service image, starts PostgreSQL, applies migrations, and
-starts the API.
+This builds the backend services, starts their separate PostgreSQL databases,
+Redis, local object storage, and persistent recognition-result storage,
+applies migrations, and starts the APIs.
 
 Check the containers:
 
@@ -151,11 +162,11 @@ Vite prints the local address in the terminal, normally
 
 ## API Documentation
 
-When the Auth Service is running, interactive API documentation is available
-at:
+When the services are running, interactive API documentation is available at:
 
 - Swagger UI:
-  - Docker: http://localhost:8001/docs
+  - Auth Service: http://localhost:8001/docs
+  - Music Project Service: http://localhost:8002/docs
   - Local: http://localhost:8000/docs
 - ReDoc:
   - Docker: http://localhost:8001/redoc
@@ -164,6 +175,8 @@ at:
 ## Service Documentation
 
 - [Authentication Service](backend/services/auth_service/README.md)
+- [Music Project Service](backend/services/music_project_service/README.md)
+- [Music Recognition Service](backend/services/music_recognition_service/README.md)
 - [Frontend](frontend/README.md)
 
 ## Useful Links

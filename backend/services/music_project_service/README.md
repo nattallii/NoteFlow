@@ -1,0 +1,85 @@
+# Music Project Service
+
+The Music Project Service owns music projects, original sheet-music uploads,
+and recognition request status for NoteFlow. It validates JWT access tokens
+issued by the Auth Service but does not access the Auth database or duplicate
+authentication logic. Local development uses MinIO as private object storage.
+
+## Run with Docker Compose
+
+```bash
+cp backend/services/music_project_service/.env.example backend/services/music_project_service/.env
+# Set JWT_SECRET to the same value as the Auth Service.
+docker compose up --build -d
+```
+
+The service is available at `http://localhost:8002`, with Swagger at
+`http://localhost:8002/docs`. The S3 endpoint is private to the Compose network
+and is not published to the host.
+
+## Local development
+
+```bash
+cd backend/services/music_project_service
+uv sync --all-groups
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
+```
+
+Run tests:
+
+```bash
+uv run pytest
+```
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Async PostgreSQL URL |
+| `JWT_SECRET` | Shared HS256 signing secret from Auth Service |
+| `JWT_ALG` | JWT algorithm, normally `HS256` |
+| `MINIO_ENDPOINT` | S3-compatible storage host and port |
+| `MINIO_ACCESS_KEY` | S3 access key |
+| `MINIO_SECRET_KEY` | S3 secret key |
+| `MINIO_BUCKET` | Private original-file bucket |
+| `MINIO_SECURE` | Use HTTPS for object storage |
+| `MAX_UPLOAD_SIZE_BYTES` | Maximum upload size |
+| `MAX_PDF_PAGE_COUNT` | Maximum accepted PDF page count |
+
+Set `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the service `.env` file to
+matching values for the MinIO container.
+
+## API
+
+- `POST /api/v1/projects`
+- `GET /api/v1/projects?skip=0&limit=50&search=...`
+- `GET /api/v1/projects/{project_id}`
+- `PATCH /api/v1/projects/{project_id}`
+- `DELETE /api/v1/projects/{project_id}`
+- `POST /api/v1/projects/{project_id}/files`
+- `GET /api/v1/projects/{project_id}/files`
+- `GET /api/v1/files/{file_id}`
+- `GET /api/v1/files/{file_id}/download`
+- `DELETE /api/v1/files/{file_id}`
+- `POST /api/v1/files/{file_id}/recognition`
+- `GET /api/v1/recognition/{request_id}`
+
+Example:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Piano Sonata","description":"First draft"}' \
+  http://localhost:8002/api/v1/projects
+
+curl -H "Authorization: Bearer $TOKEN" \
+  -F "upload=@score.pdf" \
+  http://localhost:8002/api/v1/projects/$PROJECT_ID/files
+```
+
+## Recognition integration
+
+Recognition requests are created with `pending` status. The service includes an
+explicit adapter interface, but no recognition dispatch implementation is
+configured; it does not claim to perform OMR or produce recognition results.
