@@ -7,6 +7,7 @@ from app.core.security import hash_password
 from app.models.auth import User
 from app.schemas.auth import UserLogin
 from app.core.config import settings
+from app.core.jwt import create_access_token, create_refresh_token
 
 
 @pytest.fixture
@@ -131,6 +132,56 @@ async def test_login_endpoint_returns_tokens(client, db_session):
     body = response.json()
     assert "access_token" in body
     assert body["token_type"] == "bearer"
+
+
+@pytest.mark.asyncio
+async def test_refresh_endpoint_returns_new_tokens(client, db_session):
+    user = User(
+        username="refreshuser",
+        email="refresh@example.com",
+        password=hash_password("pass123"),
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+
+    refresh_token = create_refresh_token(user.id)
+    response = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token_type"] == "bearer"
+    assert body["access_token"]
+    assert body["refresh_token"]
+    assert body["refresh_token"] != refresh_token
+
+
+@pytest.mark.asyncio
+async def test_refresh_endpoint_rejects_access_token(client, db_session):
+    user = User(
+        username="accessasrefresh",
+        email="access-refresh@example.com",
+        password=hash_password("pass123"),
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+
+    response = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": create_access_token(user.id)},
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_refresh_endpoint_requires_token(client):
+    response = await client.post("/api/v1/auth/refresh", json={})
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

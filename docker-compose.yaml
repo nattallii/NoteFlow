@@ -126,20 +126,30 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: quay.io/minio/minio:latest
-    container_name: minio
-    environment:
-      MINIO_ROOT_USER: noteflow-minio
-      MINIO_ROOT_PASSWORD: change-this-local-minio-secret
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs
+    env_file:
+      - ./backend/services/music_project_service/seaweedfs/.env
     volumes:
-      - minio_data:/data
-    command: ["server", "/data", "--console-address", ":9001"]
+      - seaweedfs_data:/data
+      - ./backend/services/music_project_service/seaweedfs/entrypoint.sh:/usr/local/bin/seaweedfs-entrypoint:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/seaweedfs-entrypoint"]
+    command:
+      [
+        "server",
+        "-dir=/data",
+        "-filer",
+        "-s3",
+        "-ip=seaweedfs",
+        "-ip.bind=0.0.0.0",
+        "-s3.port=8333",
+        "-master.volumeSizeLimitMB=1024",
+      ]
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "8333:8333"
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8333/status"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -156,7 +166,7 @@ services:
     depends_on:
       music_project_db:
         condition: service_healthy
-      minio:
+      seaweedfs:
         condition: service_healthy
     ports:
       - "8002:8000"
@@ -208,6 +218,6 @@ volumes:
   music_project_db_data:
   music_recognition_db_data:
   music_recognition_results:
-  minio_data:
+  seaweedfs_data:
   music_editor_db_data:
   music_editor_data:

@@ -76,11 +76,18 @@ Configure these environment files before starting the containers:
 - `backend/services/auth_service/.env` from its `.env.example`
 - `backend/services/music_project_service/.env` from its `.env.example`
 - `backend/services/music_recognition_service/.env` from its `.env.example`
+- `backend/services/music-editor-export-service/.env` from its `.env.example`
 - `backend/services/music_project_service/seaweedfs/.env` from its `.env.example`
 
 Set the Music Project Service `JWT_SECRET` to the same value as the Auth
 Service. Keep the two SeaweedFS S3 credentials in sync with the corresponding
 `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the Music Project Service `.env`.
+
+Create the Editor & Export environment file on Windows with:
+
+```powershell
+Copy-Item backend/services/music-editor-export-service/.env.example backend/services/music-editor-export-service/.env
+```
 
 From the project root, run:
 

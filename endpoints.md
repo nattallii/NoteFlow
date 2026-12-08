@@ -36,9 +36,9 @@ Service and is copied into the other services; a project, file, recognition
 task, recognition result, score, version, or export uses its own UUID unless
 otherwise noted. There are no cross-database foreign keys for these shared IDs.
 
-Compose publishes API ports 8001–8004, MinIO S3 on 9000, and the MinIO console
-on 9001. PostgreSQL and Redis are container-network-only in the supplied
-Compose file. MinIO stores original uploads in the `sheet-music` bucket. The
+Compose publishes API ports 8001–8004 and the SeaweedFS S3 gateway on 8333.
+PostgreSQL and Redis are container-network-only in the supplied Compose file.
+SeaweedFS stores original uploads in the `sheet-music` bucket. The
 Recognition Service stores result MusicXML under `/data/results`; the Editor
 Service stores exports under `/data/editor/exports`. Do not expose or construct
 these storage paths in the browser: use the authenticated download endpoints.
@@ -69,8 +69,7 @@ settings before starting that container.
 | Music Project | `http://localhost:8002` | `http://localhost:8002/docs` |
 | Recognition | `http://localhost:8003` | `http://localhost:8003/docs` |
 | Editor & Export | `http://localhost:8004` | `http://localhost:8004/docs` |
-| MinIO S3 API | `http://localhost:9000` | Not a NoteFlow API |
-| MinIO console | `http://localhost:9001` | Not a NoteFlow API |
+| SeaweedFS S3 API | `http://localhost:8333` | Not a NoteFlow API |
 
 ### Health and readiness routes
 
@@ -180,6 +179,15 @@ only the three `Token` fields shown above, not a user object.
 - **Success:** `200`, `Token`.
 - **Example response:** `{"access_token":"<JWT>","refresh_token":"<JWT>","token_type":"bearer"}`.
 - **Errors:** `401 {"detail":"Invalid email or password"}`; `422` invalid request shape or email.
+
+#### `POST /api/v1/auth/refresh`
+
+- **Purpose / frontend:** exchange a valid refresh JWT for a new access JWT and refresh JWT.
+- **Auth / parameters:** public; no path or query parameters.
+- **Headers / body:** JSON body `{"refresh_token":"<refresh JWT>"}`.
+- **Success:** `200`, `Token`.
+- **Example response:** `{"access_token":"<JWT>","refresh_token":"<JWT>","token_type":"bearer"}`.
+- **Errors:** `401` missing, expired, invalid, or access-token-as-refresh-token; `422` missing request field.
 
 #### `GET /api/v1/internal/users/{user_id}`
 
@@ -625,7 +633,7 @@ draft mutations increment it. A mismatch returns `409`.
 3. Optionally show metadata through
    `GET Project /api/v1/projects/{project_id}/files`. To retrieve original
    bytes, call `GET Project /api/v1/files/{file_id}/download`.
-4. Project Service validates the file and places original bytes in MinIO; it
+4. Project Service validates the file and places original bytes in SeaweedFS; it
    keeps metadata and references in its PostgreSQL database.
 
 ### 6.3 Start recognition, track it, and obtain MusicXML
@@ -706,7 +714,7 @@ Project Service's `RecognitionRequest` record.
 
 Use one Axios instance per service or a shared factory with a service-specific
 base URL. Keep auth state and refresh behavior centralized. Do not expose
-internal keys or MinIO credentials in `VITE_*` variables.
+internal keys or SeaweedFS credentials in `VITE_*` variables.
 
 Suggested modules:
 
@@ -1050,7 +1058,7 @@ MusicXML and backend before wiring element selection.
   the signed JWT `sub` for `user_id`; they do not share the users table.
 - Project owns project UUIDs, uploaded-file UUIDs, metadata, its own recognition
   request UUIDs and the relationship between project and user. Original bytes
-  are stored in MinIO.
+  are stored in SeaweedFS.
 - Recognition owns recognition task UUIDs, attempt rows, result UUIDs and
   MusicXML result files on its mounted volume. Tasks contain copies of
   `project_id`, `file_id`, and `user_id`; those references are not cross-DB
@@ -1074,7 +1082,7 @@ forwarded Bearer JWT plus its configured internal API key header. The
 Recognition task/result/download routes currently authorize by JWT; they do
 not require the internal key.
 
-The frontend never receives a MinIO URL, object-storage key, Recognition result
+The frontend never receives a SeaweedFS URL, object-storage key, Recognition result
 filesystem path, or Editor export filesystem path.
 
 ## 11. Mermaid diagrams
@@ -1093,7 +1101,7 @@ flowchart LR
   ProjectDB[(Project PostgreSQL)]
   RecognitionDB[(Recognition PostgreSQL)]
   EditorDB[(Editor PostgreSQL)]
-  MinIO[(MinIO object storage)]
+  SeaweedFS[(SeaweedFS S3 object storage)]
   Results[(Recognition result volume)]
   Exports[(Editor/export volume)]
   Redis[(Redis/Celery broker)]
@@ -1104,7 +1112,7 @@ flowchart LR
   Browser --> Editor
   Auth --> AuthDB
   Projects --> ProjectDB
-  Projects --> MinIO
+  Projects --> SeaweedFS
   Recognition --> RecognitionDB
   Recognition --> Projects
   Recognition --> Redis
@@ -1123,7 +1131,7 @@ flowchart LR
 sequenceDiagram
   participant UI as Frontend
   participant P as Project Service
-  participant M as MinIO
+  participant M as SeaweedFS
   participant R as Recognition Service
   participant Q as Redis/Celery
   participant W as Recognition Worker

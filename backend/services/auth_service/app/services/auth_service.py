@@ -5,7 +5,11 @@ from fastapi import HTTPException, status
 
 from app.models.auth import User
 from app.core.security import verify_password, hash_password
-from app.core.jwt import create_access_token, create_refresh_token
+from app.core.jwt import (
+    create_access_token,
+    create_refresh_token,
+    decode_refresh_token,
+)
 
 
 async def _raise_if_registration_conflict(
@@ -77,5 +81,14 @@ async def register_user(db: AsyncSession, username: str, email: str, password: s
     return {
         "access_token": create_access_token(user.id),
         "refresh_token": create_refresh_token(user.id),
+        "token_type": "bearer",
+    }
+
+
+def refresh_user_tokens(refresh_token: str) -> dict:
+    user_id = decode_refresh_token(refresh_token)
+    return {
+        "access_token": create_access_token(user_id),
+        "refresh_token": create_refresh_token(user_id),
         "token_type": "bearer",
     }

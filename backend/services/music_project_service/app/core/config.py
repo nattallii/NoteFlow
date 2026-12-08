@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     JWT_SECRET: str
     JWT_ALG: str = "HS256"
 
-    MINIO_ENDPOINT: str = "minio:9000"
+    MINIO_ENDPOINT: str = "seaweedfs:8333"
     MINIO_ACCESS_KEY: str
     MINIO_SECRET_KEY: str
     MINIO_BUCKET: str = "sheet-music"

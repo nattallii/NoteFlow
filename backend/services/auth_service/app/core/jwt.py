@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import uuid
+
 import jwt
 from jwt import PyJWTError
 from fastapi import HTTPException, status
@@ -20,6 +22,8 @@ def create_refresh_token(id: int) -> str:
     payload = {
         "sub": str(id),
         "type": "refresh",
+        "iat": datetime.now(timezone.utc),
+        "jti": str(uuid.uuid4()),
         "exp": datetime.now(timezone.utc)
         + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAY),
     }
@@ -38,4 +42,26 @@ def decode_token(token: str) -> int:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
+        )
+
+
+def decode_refresh_token(token: str) -> int:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALG],
+        )
+        if payload.get("type") != "refresh":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid refresh token",
+            )
+        return int(payload["sub"])
+    except HTTPException:
+        raise
+    except (PyJWTError, KeyError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
         )

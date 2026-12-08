@@ -3,7 +3,7 @@
 The Music Project Service owns music projects, original sheet-music uploads,
 and recognition request status for NoteFlow. It validates JWT access tokens
 issued by the Auth Service but does not access the Auth database or duplicate
-authentication logic. Local development uses MinIO as private object storage.
+authentication logic. Local development uses SeaweedFS as the private S3-compatible object store.
 
 ## Run with Docker Compose
 
@@ -48,7 +48,8 @@ uv run pytest
 | `MAX_PDF_PAGE_COUNT` | Maximum accepted PDF page count |
 
 Set `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the service `.env` file to
-matching values for the MinIO container.
+matching values for the SeaweedFS container. SeaweedFS is available at
+`seaweedfs:8333` on the Compose network.
 
 ## API
 
