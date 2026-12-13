@@ -25,6 +25,7 @@ MusicXML, MIDI, and PDF files.
 | GET | `/api/v1/scores` | List the authenticated user's scores |
 | GET | `/api/v1/scores/{score_id}` | Get score metadata |
 | GET | `/api/v1/scores/{score_id}/content` | Get draft MusicXML and revision |
+| GET | `/api/v1/scores/{score_id}/notation` | Get structured editable notation JSON |
 | DELETE | `/api/v1/scores/{score_id}` | Delete a score |
 | PATCH | `/api/v1/scores/{score_id}/notes/{note_id}` | Edit a note |
 | POST | `/api/v1/scores/{score_id}/notes` | Add a note |
@@ -77,6 +78,7 @@ If `expected_revision` does not match the current draft, the API returns HTTP
 | `STORAGE_DIR` | Persistent service storage root |
 | `EXPORT_STORAGE_DIR` | Persistent generated export directory |
 | `MUSESCORE_BIN` | MuseScore executable name or path |
+| `MAX_MUSICXML_BYTES` | Maximum accepted MusicXML document size |
 
 ## Docker
 

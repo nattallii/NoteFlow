@@ -71,3 +71,44 @@ class ScoreContentStructure(BaseModel):
     revision: int
     parts: list[dict]
     notes_and_rests: list[ElementResponse]
+
+
+class NotationNote(BaseModel):
+    id: str
+    kind: Literal["note", "rest", "chord"]
+    pitch: str | None = None
+    octave: int | None = None
+    accidental: str | None = None
+    duration: float
+    type: str | None = None
+    dotted: bool = False
+    measure_number: int
+    part_id: str
+    voice_id: str | None = None
+
+
+class NotationMeasure(BaseModel):
+    number: int
+    clef: str | None = None
+    key_signature: str | None = None
+    time_signature: str | None = None
+    elements: list[NotationNote]
+
+
+class NotationPart(BaseModel):
+    id: str
+    name: str
+    instrument: str | None = None
+    staves: list[int] = Field(default_factory=list)
+    measures: list[NotationMeasure]
+
+
+class NotationResponse(BaseModel):
+    score_id: uuid.UUID
+    title: str
+    composer: str | None = None
+    tempo: float | None = None
+    key_signature: str | None = None
+    time_signature: str | None = None
+    revision: int
+    parts: list[NotationPart]

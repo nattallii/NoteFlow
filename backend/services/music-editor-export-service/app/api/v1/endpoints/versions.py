@@ -20,7 +20,12 @@ async def create_version(
 ):
     service = ScoreService(db)
     score = await service.get_owned_score(score_id, user_id)
-    return await service.save_version(score, payload.expected_revision, payload.description)
+    return await service.save_version(
+        score,
+        payload.expected_revision,
+        payload.description,
+        user_id,
+    )
 
 
 @router.get("/{score_id}/versions", response_model=list[ScoreVersionResponse])
