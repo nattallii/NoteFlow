@@ -14,6 +14,7 @@ from app.schemas.score import (
     RestUpdateRequest,
     ScoreContentResponse,
     ScoreResponse,
+    NotationResponse,
 )
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
 from app.services.recognition_client import RecognitionClient, RecognitionClientError
@@ -33,12 +34,11 @@ async def import_score(
         musicxml, project_id, recognition_result_id = await RecognitionClient(
             authorization
         ).get_completed_result(str(payload.recognition_id))
-        validated = MusicXMLService.validate(musicxml)
         return await ScoreService(db).create_score(
             user_id=user_id,
             project_id=uuid.UUID(project_id),
             recognition_result_id=uuid.UUID(recognition_result_id),
-            musicxml=validated,
+            musicxml=musicxml,
             title=f"Recognized score {payload.recognition_id}",
         )
     except MusicXMLValidationError as exc:
@@ -77,6 +77,18 @@ async def get_content(
         revision=score.draft_revision,
         musicxml=score.draft_musicxml_content,
     )
+
+
+@router.get("/{score_id}/notation", response_model=NotationResponse)
+async def get_notation(
+    score_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    service = ScoreService(db)
+    score = await service.get_owned_score(score_id, user_id)
+    draft = service.get_draft(score)
+    return MusicXMLService.build_notation(draft, score.id, score.draft_revision)
 
 
 @router.delete("/{score_id}", status_code=status.HTTP_204_NO_CONTENT)

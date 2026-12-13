@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     STORAGE_DIR: str = "/data/editor"
     EXPORT_STORAGE_DIR: str = "/data/editor/exports"
     MUSESCORE_BIN: str = "musescore"
+    MAX_MUSICXML_BYTES: int = 5 * 1024 * 1024
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 

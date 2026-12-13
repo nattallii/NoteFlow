@@ -45,6 +45,7 @@ class ScoreVersion(Base):
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
     musicxml_content: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    created_by: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     score: Mapped["Score"] = relationship(back_populates="versions")

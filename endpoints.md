@@ -479,6 +479,15 @@ draft mutations increment it. A mismatch returns `409`.
 - **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":1,"musicxml":"<?xml version=\"1.0\"?><score-partwise>...</score-partwise>"}`.
 - **Errors:** `401`; `403`; `404`; `422` malformed UUID.
 
+#### `GET /api/v1/scores/{score_id}/notation`
+
+- **Purpose / frontend:** retrieve the current score as structured editable notation JSON.
+- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Example request body:** none.
+- **Success:** `200`, `NotationResponse` containing score metadata, parts, instruments, measures, key/time signatures, clefs, and stable note/rest/chord element IDs.
+- **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","title":"My composition","composer":"Composer","tempo":120.0,"key_signature":"G","time_signature":"4/4","revision":1,"parts":[{"id":"P1","name":"Piano","instrument":"Piano","staves":[],"measures":[{"number":1,"clef":"G","key_signature":"G","time_signature":"4/4","elements":[{"id":"P1-m1-note-1","kind":"note","pitch":"C","octave":4,"accidental":null,"duration":1.0,"type":"quarter","dotted":false,"measure_number":1,"part_id":"P1","voice_id":null}]}]}]}`.
+- **Errors:** `401`; `403`; `404`; `422` malformed UUID or invalid draft MusicXML.
+
 #### `DELETE /api/v1/scores/{score_id}`
 
 - **Purpose / frontend:** delete an owned score and its score versions.
@@ -567,7 +576,7 @@ draft mutations increment it. A mismatch returns `409`.
 
 #### `GET /api/v1/scores/{score_id}/versions/{version_id}`
 
-- **Purpose / frontend:** retrieve metadata for a saved version (the schema does not include its MusicXML).
+- **Purpose / frontend:** retrieve a saved version, including its immutable MusicXML content.
 - **Auth / parameters:** access JWT; `score_id: UUID`, `version_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ScoreVersionResponse`.

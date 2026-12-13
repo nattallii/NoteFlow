@@ -1,6 +1,7 @@
 from music21 import note
+import pytest
 
-from app.services.musicxml_service import MusicXMLService
+from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
 from app.services.export_service import ExportService
 
 
@@ -59,3 +60,23 @@ def test_midi_export_contains_non_empty_output(monkeypatch, tmp_path):
     path = ExportService.export_midi(MUSICXML, uuid.uuid4())
     assert path.is_file()
     assert path.stat().st_size > 0
+
+
+def test_build_editable_notation():
+    score = MusicXMLService.parse(MUSICXML)
+    notation = MusicXMLService.build_notation(score, "score-123", 1)
+    assert notation["score_id"] == "score-123"
+    assert notation["revision"] == 1
+    assert len(notation["parts"]) == 1
+    assert len(notation["parts"][0]["measures"]) == 1
+    elements = notation["parts"][0]["measures"][0]["elements"]
+    assert [element["kind"] for element in elements] == ["note", "rest"]
+    assert all(element["id"] for element in elements)
+
+
+def test_reject_unsafe_xml():
+    unsafe = """<?xml version="1.0"?>
+<!DOCTYPE score-partwise [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<score-partwise>&xxe;</score-partwise>"""
+    with pytest.raises(MusicXMLValidationError):
+        MusicXMLService.parse(unsafe)
