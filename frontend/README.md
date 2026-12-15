@@ -24,6 +24,11 @@ and export a score without authentication. Guest and access tokens are kept
 as HttpOnly cookies; the frontend no longer stores authentication tokens in
 localStorage. Registered users can access permanent projects and scores.
 
+The root URL (`/`) is a presentation-only welcome page. The existing workspace
+is available at `/#/create`, saved scores at `/#/saved`, and authentication at
+`/#/login` and `/#/register`. Opening the welcome page does not initialize a
+guest session or make API requests.
+
 ## Validation
 
 ```bash

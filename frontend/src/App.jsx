@@ -5,6 +5,7 @@ import VexFlowStaff from './components/VexFlowStaff';
 import ScoreRenderer from './ScoreRenderer';
 import { durationToType, getSelectedTone, normalizeElement } from './editorElements';
 import { findNextAvailablePosition } from './noteInsertion.js';
+import WelcomePage from './WelcomePage';
 import './App.css';
 
 const SAVED_SCORES_STORAGE_KEY = 'noteflow_saved_scores_v1';
@@ -75,8 +76,7 @@ const DURATIONS = [
 
 function readRouteFromHash() {
   const hash = String(window.location.hash || '').replace(/^#/, '');
-  if (hash === '/create') return '/create';
-  if (hash === '/saved') return '/saved';
+  if (['/create', '/saved', '/login', '/register'].includes(hash)) return hash;
   return '/';
 }
 
@@ -557,7 +557,7 @@ export default function App() {
 
   function navigateTo(nextRoute) {
     const normalized =
-      nextRoute === '/create' || nextRoute === '/saved' ? nextRoute : '/';
+      ['/create', '/saved', '/login', '/register'].includes(nextRoute) ? nextRoute : '/';
     window.location.hash = `#${normalized}`;
     setRoute(normalized);
   }
@@ -689,6 +689,7 @@ export default function App() {
       const list = await noteflowService.listProjects();
       setProjects(Array.isArray(list) ? list : []);
       setStatusBanner('Вхід виконано.');
+      navigateTo('/create');
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося увійти.'));
     } finally {
@@ -718,6 +719,7 @@ export default function App() {
       setStatusBanner('Акаунт створено, вхід виконано.');
       const list = await noteflowService.listProjects();
       setProjects(Array.isArray(list) ? list : []);
+      navigateTo('/create');
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося зареєструватися.'));
     } finally {
@@ -740,6 +742,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (route !== '/create' && route !== '/saved') return undefined;
     let mounted = true;
     (async () => {
       try {
@@ -790,7 +793,7 @@ export default function App() {
       mounted = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [route]);
 
   async function loadProjectFiles(projId) {
     if (!projId) {
@@ -1267,6 +1270,82 @@ export default function App() {
     }
   }
 
+  if (route === '/') {
+    return <WelcomePage onNavigate={navigateTo} isAuthenticated={isAuthenticated} />;
+  }
+
+  if (route === '/login' || route === '/register') {
+    const isRegisterRoute = route === '/register';
+    const submitAuth = (event) => {
+      event.preventDefault();
+      if (isRegisterRoute) handleRegister();
+      else handleLogin();
+    };
+
+    return (
+      <main className="auth-page" lang="en">
+        <section className="auth-card" aria-labelledby="auth-heading">
+          <button type="button" className="auth-brand" onClick={() => navigateTo('/')}>
+            <span aria-hidden="true">♫</span> NoteFlow
+          </button>
+          <p className="auth-eyebrow">{isRegisterRoute ? 'YOUR MUSIC WORKSPACE' : 'WELCOME BACK'}</p>
+          <h1 id="auth-heading">{isRegisterRoute ? 'Create your account' : 'Log in to NoteFlow'}</h1>
+          <p className="auth-intro">
+            {isRegisterRoute ? 'Save projects and pick up where your music left off.' : 'Continue working on your music projects.'}
+          </p>
+          <form className="auth-form" onSubmit={submitAuth}>
+            {isRegisterRoute && (
+              <label>
+                Name
+                <input
+                  className="input"
+                  type="text"
+                  autoComplete="name"
+                  value={authUsername}
+                  onChange={(event) => setAuthUsername(event.target.value)}
+                  required
+                />
+              </label>
+            )}
+            <label>
+              Email
+              <input
+                className="input"
+                type="email"
+                autoComplete="email"
+                value={authEmail}
+                onChange={(event) => setAuthEmail(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Password
+              <input
+                className="input"
+                type="password"
+                autoComplete={isRegisterRoute ? 'new-password' : 'current-password'}
+                value={authPassword}
+                onChange={(event) => setAuthPassword(event.target.value)}
+                required
+              />
+            </label>
+            {errorBanner && <p className="auth-error" role="alert">{errorBanner}</p>}
+            <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+              {busy ? 'Please wait…' : isRegisterRoute ? 'Create account' : 'Log in'}
+            </button>
+          </form>
+          <p className="auth-switch">
+            {isRegisterRoute ? 'Already have an account?' : 'New to NoteFlow?'}{' '}
+            <button type="button" onClick={() => navigateTo(isRegisterRoute ? '/login' : '/register')}>
+              {isRegisterRoute ? 'Log in' : 'Sign up'}
+            </button>
+          </p>
+          <button type="button" className="auth-back" onClick={() => navigateTo('/')}>← Back to NoteFlow</button>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="top-bar">
@@ -1275,7 +1354,7 @@ export default function App() {
           <nav className="nav-pills">
             <button
               type="button"
-              className={`nav-btn ${route === '/' ? 'active' : ''}`}
+              className="nav-btn"
               onClick={() => navigateTo('/')}
             >
               Головна
