@@ -15,6 +15,7 @@ def test_recognition_result_schema_accepts_orm_attributes():
         page_count=1,
         engine_name="Audiveris",
         engine_version="5.6.2",
+        diagnostics={"part_count": 1, "page_count": 1},
         created_at=datetime.now(timezone.utc),
     )
 
@@ -22,3 +23,4 @@ def test_recognition_result_schema_accepts_orm_attributes():
 
     assert parsed.id == result.id
     assert parsed.result_filename == result.result_filename
+    assert parsed.diagnostics == result.diagnostics

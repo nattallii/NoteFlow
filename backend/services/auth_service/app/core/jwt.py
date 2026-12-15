@@ -30,6 +30,17 @@ def create_refresh_token(id: int) -> str:
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALG)
 
 
+def create_guest_token(session_id: str | None = None) -> tuple[str, str]:
+    session_id = session_id or str(uuid.uuid4())
+    payload = {
+        "sub": session_id,
+        "type": "guest",
+        "jti": str(uuid.uuid4()),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.GUEST_SESSION_EXPIRE_MINUTES),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALG), session_id
+
+
 def decode_token(token: str) -> int:
     try:
         payload = jwt.decode(

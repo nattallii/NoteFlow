@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { noteflowService } from './api/noteflowService';
+import { clearToken, getToken, setToken, setGuestToken } from './api/client';
 import VexFlowStaff from './components/VexFlowStaff';
+import ScoreRenderer from './ScoreRenderer';
+import { durationToType, getSelectedTone, normalizeElement } from './editorElements';
 import './App.css';
 
 const SAVED_SCORES_STORAGE_KEY = 'noteflow_saved_scores_v1';
@@ -51,73 +54,15 @@ function deleteSavedScore(id) {
   return updated;
 }
 
-const SAMPLE_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/musicxml.dtd">
-<score-partwise version="3.1">
-  <part-list>
-    <score-part id="P1">
-      <part-name>Piano</part-name>
-    </score-part>
-  </part-list>
-  <part id="P1">
-    <measure number="1">
-      <attributes>
-        <divisions>1</divisions>
-        <key>
-          <fifths>0</fifths>
-        </key>
-        <time>
-          <beats>4</beats>
-          <beat-type>4</beat-type>
-        </time>
-        <clef>
-          <sign>G</sign>
-          <line>2</line>
-        </clef>
-      </attributes>
-      <note id="note-1">
-        <pitch>
-          <step>C</step>
-          <octave>4</octave>
-        </pitch>
-        <duration>1</duration>
-        <type>quarter</type>
-      </note>
-      <note id="note-2">
-        <pitch>
-          <step>E</step>
-          <octave>4</octave>
-        </pitch>
-        <duration>1</duration>
-        <type>quarter</type>
-      </note>
-      <note id="note-3">
-        <pitch>
-          <step>G</step>
-          <octave>4</octave>
-        </pitch>
-        <duration>1</duration>
-        <type>quarter</type>
-      </note>
-      <note id="note-4">
-        <pitch>
-          <step>C</step>
-          <octave>5</octave>
-        </pitch>
-        <duration>1</duration>
-        <type>quarter</type>
-      </note>
-    </measure>
-  </part>
-</score-partwise>`;
-
 const PITCHES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-const OCTAVES = [2, 3, 4, 5, 6];
+const OCTAVES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const ACCIDENTALS = [
   { label: 'Без знака', value: '' },
   { label: 'Дієз (#)', value: 'sharp' },
   { label: 'Бемоль (b)', value: 'flat' },
   { label: 'Бекар', value: 'natural' },
+  { label: 'Подвійний дієз (x)', value: 'double-sharp' },
+  { label: 'Подвійний бемоль (bb)', value: 'double-flat' },
 ];
 const DURATIONS = [
   { label: 'Ціла (4)', value: 4, type: 'whole' },
@@ -132,15 +77,6 @@ function readRouteFromHash() {
   if (hash === '/create') return '/create';
   if (hash === '/saved') return '/saved';
   return '/';
-}
-
-function durationToType(quarterLength) {
-  const num = Number(quarterLength) || 1;
-  if (num >= 4) return 'whole';
-  if (num >= 2) return 'half';
-  if (num >= 1) return 'quarter';
-  if (num >= 0.5) return 'eighth';
-  return '16th';
 }
 
 function formatAccidentalSymbol(accidental) {
@@ -205,58 +141,16 @@ function localizeSystemMessage(rawMessage, fallbackUk = 'Сталася поми
   return text;
 }
 
-function normalizeTone(raw) {
-  return {
-    pitch: String(raw?.pitch ?? raw?.step ?? 'C').toUpperCase(),
-    octave: Number(raw?.octave ?? 4) || 4,
-    accidental: String(raw?.accidental ?? ''),
-  };
-}
-
-function normalizeElement(raw, index, fallbackMeasure = 1, fallbackPart = 'P1') {
-  const isRest =
-    raw.kind === 'rest' ||
-    raw.is_rest === true ||
-    String(raw.type || '').toLowerCase() === 'rest';
-  const duration = Number(raw.duration ?? raw.quarter_length ?? 1) || 1;
-
-  if (isRest) {
-    return {
-      id: String(raw.id ?? raw.note_id ?? raw.rest_id ?? `rest-${fallbackMeasure}-${index + 1}`),
-      kind: 'rest',
-      pitch: null,
-      octave: null,
-      accidental: '',
-      notes: [],
-      duration,
-      type: raw.type || 'rest',
-      dotted: Boolean(raw.dotted),
-      measure_number: Number(raw.measure_number ?? fallbackMeasure) || 1,
-      part_id: String(raw.part_id ?? fallbackPart),
-      voice_id: raw.voice_id ? String(raw.voice_id) : '1',
-    };
+function getApiErrorMessage(error, fallback) {
+  const detail = error?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      const field = Array.isArray(item?.loc) ? item.loc.slice(-1)[0] : '';
+      return field ? `${field}: ${item.msg || 'invalid value'}` : item.msg || 'Invalid request';
+    }).join('; ');
   }
-
-  const rawNotes = Array.isArray(raw.notes) && raw.notes.length > 0 ? raw.notes : null;
-  const tones = rawNotes ? rawNotes.map(normalizeTone) : [normalizeTone(raw)];
-
-  const isChord = raw.kind === 'chord' || tones.length > 1;
-  const primary = tones[0];
-
-  return {
-    id: String(raw.id ?? raw.note_id ?? raw.chord_id ?? `el-${fallbackMeasure}-${index + 1}`),
-    kind: isChord ? 'chord' : 'note',
-    pitch: primary.pitch,
-    octave: primary.octave,
-    accidental: primary.accidental,
-    notes: tones,
-    duration,
-    type: raw.type || durationToType(duration),
-    dotted: Boolean(raw.dotted),
-    measure_number: Number(raw.measure_number ?? fallbackMeasure) || 1,
-    part_id: String(raw.part_id ?? fallbackPart),
-    voice_id: raw.voice_id ? String(raw.voice_id) : '1',
-  };
+  return localizeSystemMessage(error?.message, fallback);
 }
 
 function extractElementsFromNotation(notationData, fallbackPart = 'P1') {
@@ -281,7 +175,12 @@ function extractElementsFromNotation(notationData, fallbackPart = 'P1') {
             const mNum = Number(measure.number ?? measure.measure_number ?? 1) || 1;
             const items = measure.elements || measure.notes || [];
             items.forEach((item, idx) => {
-              result.push(normalizeElement(item, idx, mNum, partId));
+              result.push({
+                ...normalizeElement(item, idx, mNum, partId),
+                clef: measure.clef,
+                key_signature: measure.key_signature,
+                time_signature: measure.time_signature,
+              });
             });
           }
         }
@@ -593,6 +492,11 @@ ${measuresXml}
 
 export default function App() {
   const [route, setRoute] = useState(() => readRouteFromHash());
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authUsername, setAuthUsername] = useState('');
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getToken()));
+  const [guestSessionId, setGuestSessionId] = useState('');
 
   const [projects, setProjects] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState('');
@@ -601,7 +505,6 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [activeFileId, setActiveFileId] = useState('');
 
-  const [recognitionId, setRecognitionId] = useState('');
   const [recognitionStatus, setRecognitionStatus] = useState('idle');
   const [scoreId, setScoreId] = useState('');
   const [activeArchiveId, setActiveArchiveId] = useState('');
@@ -610,16 +513,28 @@ export default function App() {
 
   const [savedScores, setSavedScores] = useState(() => getSavedScores());
 
-  const [elements, setElements] = useState(() => parseMusicXmlToElements(SAMPLE_MUSICXML) || []);
-  const [selectedElementId, setSelectedElementId] = useState('note-1');
+  const [elements, setElements] = useState([]);
+  const [scoreNotation, setScoreNotation] = useState(null);
+  const [selectedElementId, setSelectedElementId] = useState('');
+  const [keySignature, setKeySignature] = useState('C');
+  const [timeSignature, setTimeSignature] = useState('4/4');
+  const [activeClef, setActiveClef] = useState('treble');
 
   const [propPitch, setPropPitch] = useState('C');
   const [propOctave, setPropOctave] = useState(4);
   const [propAccidental, setPropAccidental] = useState('');
   const [propDuration, setPropDuration] = useState(1);
-  const [chordNotes, setChordNotes] = useState([]);
+  const [showAddNoteForm, setShowAddNoteForm] = useState(false);
+  const [addPitch, setAddPitch] = useState('C');
+  const [addOctave, setAddOctave] = useState(4);
+  const [addAccidental, setAddAccidental] = useState('');
+  const [addDuration, setAddDuration] = useState(1);
+  const [addMeasureNumber, setAddMeasureNumber] = useState(1);
+  const [addPartId, setAddPartId] = useState('P1');
+  const [addVoiceId, setAddVoiceId] = useState('1');
+  const [addPosition, setAddPosition] = useState(0);
 
-  const [musicXmlText, setMusicXmlText] = useState(SAMPLE_MUSICXML);
+  const [musicXmlText, setMusicXmlText] = useState('');
   const [showXmlEditor, setShowXmlEditor] = useState(true);
 
   const [exportJob, setExportJob] = useState(null);
@@ -628,6 +543,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
 
   const fileInputRef = useRef(null);
+  const revisionRef = useRef(1);
+  const mutationInFlightRef = useRef(false);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -660,23 +577,36 @@ export default function App() {
     return updated;
   }
 
-  function handleOpenSavedScore(item) {
+  async function handleOpenSavedScore(item) {
+    setActiveArchiveId(item.id);
+    setScoreId(item.scoreId || '');
+    setScoreTitle(item.title || 'Збережена партитура');
+    revisionRef.current = Number(item.revision) || 1;
+    setRevision(revisionRef.current);
+    setErrorBanner('');
+    navigateTo('/create');
+
+    if (item.scoreId) {
+      try {
+        await loadScoreState(item.scoreId);
+        setStatusBanner(`Відкрито актуальну партитуру «${item.title}» із сервера.`);
+      } catch (error) {
+        setErrorBanner(getApiErrorMessage(error, 'Не вдалося завантажити партитуру.'));
+      }
+      return;
+    }
+
     const nextElements =
       Array.isArray(item.elements) && item.elements.length > 0
         ? item.elements
         : parseMusicXmlToElements(item.musicXml) || [];
     const nextXml = item.musicXml || buildMusicXmlFromElements(item.title, nextElements);
 
-    setActiveArchiveId(item.id);
-    setScoreId(item.scoreId || '');
-    setScoreTitle(item.title || 'Збережена партитура');
-    setRevision(Number(item.revision) || 1);
+    setScoreNotation(null);
     setElements(nextElements);
-    setSelectedElementId(nextElements[0]?.id || '');
+    setSelectedElementId(nextElements[0]?.tone_ids?.[0] || nextElements[0]?.id || '');
     setMusicXmlText(nextXml);
-    setErrorBanner('');
     setStatusBanner(`Відкрито збережену партитуру «${item.title}» для редагування.`);
-    navigateTo('/create');
   }
 
   function handleDeleteSavedItem(id) {
@@ -689,31 +619,150 @@ export default function App() {
   }
 
   const selectedElement = useMemo(
-    () => elements.find((el) => el.id === selectedElementId) || null,
+    () => elements.find((el) => (
+      el.id === selectedElementId || el.tone_ids?.includes(selectedElementId)
+    )) || null,
     [elements, selectedElementId]
   );
-
-  useEffect(() => {
-    if (!selectedElement) return;
-    if (selectedElement.kind !== 'rest') {
-      setPropPitch(selectedElement.pitch || 'C');
-      setPropOctave(Number(selectedElement.octave) || 4);
-      setPropAccidental(selectedElement.accidental || '');
-      setChordNotes(
-        Array.isArray(selectedElement.notes) && selectedElement.notes.length > 0
-          ? selectedElement.notes.map(normalizeTone)
-          : [normalizeTone(selectedElement)]
-      );
-    } else {
-      setChordNotes([]);
+  const addPartOptions = useMemo(() => {
+    if (Array.isArray(scoreNotation?.parts) && scoreNotation.parts.length > 0) {
+      return scoreNotation.parts.map((part) => ({ id: String(part.id), name: part.name || part.id }));
     }
-    setPropDuration(Number(selectedElement.duration) || 1);
-  }, [selectedElement]);
+    return [...new Set(elements.map((element) => element.part_id))]
+      .map((id) => ({ id, name: id }));
+  }, [elements, scoreNotation]);
+  const addMeasureOptions = useMemo(() => {
+    const part = scoreNotation?.parts?.find((item) => String(item.id) === addPartId);
+    if (Array.isArray(part?.measures) && part.measures.length > 0) {
+      return part.measures.map((measure) => Number(measure.number));
+    }
+    return [...new Set(elements
+      .filter((element) => element.part_id === addPartId)
+      .map((element) => Number(element.measure_number) || 1))]
+      .sort((left, right) => left - right);
+  }, [addPartId, elements, scoreNotation]);
+  const addVoiceOptions = useMemo(() => {
+    const voices = elements
+      .filter((element) => (
+        element.part_id === addPartId &&
+        Number(element.measure_number) === Number(addMeasureNumber)
+      ))
+      .map((element) => String(element.voice_id || '1'));
+    return [...new Set(voices.length > 0 ? voices : ['1'])];
+  }, [addMeasureNumber, addPartId, elements]);
+
+  function selectElement(id) {
+    if (mutationInFlightRef.current) return;
+    setSelectedElementId(id);
+    const element = elements.find((item) => (
+      item.id === id || item.tone_ids?.includes(id)
+    ));
+    if (!element) return;
+    setPropDuration(Number(element.duration) || 1);
+    if (element.kind !== 'rest') {
+      const tone = getSelectedTone(element, id);
+      setPropPitch(tone?.pitch || element.pitch || 'C');
+      setPropOctave(Number(tone?.octave ?? element.octave ?? 4));
+      setPropAccidental(tone?.accidental || element.accidental || '');
+    }
+  }
+
+  async function handleLogin() {
+    if (!authEmail.trim() || !authPassword) {
+      setErrorBanner('Введіть email і пароль для входу.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) {
+      setErrorBanner('Введіть коректний email.');
+      return;
+    }
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const tokens = await noteflowService.login({
+        email: authEmail,
+        password: authPassword,
+      });
+      setToken(tokens.access_token);
+      setIsAuthenticated(true);
+      const list = await noteflowService.listProjects();
+      setProjects(Array.isArray(list) ? list : []);
+      setStatusBanner('Вхід виконано.');
+    } catch (err) {
+      setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося увійти.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRegister() {
+    if (!authUsername.trim() || !authEmail.trim() || !authPassword) {
+      setErrorBanner('Введіть ім’я, email і пароль для реєстрації.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim())) {
+      setErrorBanner('Введіть коректний email.');
+      return;
+    }
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const tokens = await noteflowService.register({
+        username: authUsername,
+        email: authEmail,
+        password: authPassword,
+      });
+      setToken(tokens.access_token);
+      setIsAuthenticated(true);
+      setStatusBanner('Акаунт створено, вхід виконано.');
+      const list = await noteflowService.listProjects();
+      setProjects(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося зареєструватися.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await noteflowService.logout();
+    } catch {
+      // Clear the local mode state even if logout request fails.
+    }
+    clearToken();
+    setIsAuthenticated(false);
+    setProjects([]);
+    setFiles([]);
+    setActiveProjectId('');
+    setStatusBanner('Вихід виконано.');
+  }
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
+        try {
+          const account = await noteflowService.getCurrentAccount();
+          if (!mounted) return;
+          if (account.authenticated) {
+            setIsAuthenticated(true);
+          } else {
+            setIsAuthenticated(false);
+            setGuestSessionId(account.guest_session_id);
+            setStatusBanner('Guest session restored.');
+            return;
+          }
+        } catch (err) {
+          if (err?.status !== 401) throw err;
+          if (!mounted) return;
+          setIsAuthenticated(false);
+          const guest = await noteflowService.createGuestSession();
+          setGuestToken(guest.guest_token);
+          setGuestSessionId(guest.guest_session_id);
+          setStatusBanner('Guest mode ready. Upload and convert without an account.');
+          return;
+        }
         const list = await noteflowService.listProjects();
         if (!mounted) return;
         const items = Array.isArray(list) ? list : list?.items || list?.projects || [];
@@ -731,6 +780,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadProjectFiles(projId) {
@@ -790,6 +840,21 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
+      if (!isAuthenticated) {
+        if (!guestSessionId) {
+          const guest = await noteflowService.createGuestSession();
+          setGuestToken(guest.guest_token);
+          setGuestSessionId(guest.guest_session_id);
+        }
+        const uploaded = await noteflowService.uploadGuestFile(selectedFile);
+        const fileId = String(uploaded?.id ?? uploaded?.file_id ?? '');
+        if (fileId) setActiveFileId(fileId);
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        setStatusBanner(`Guest file uploaded: ${selectedFile.name}`);
+        setBusy(false);
+        return;
+      }
       let projId = activeProjectId;
       if (!projId) {
         const created = await noteflowService.createProject({
@@ -815,75 +880,78 @@ export default function App() {
     }
   }
 
-  function applyRecognizedElementsToEditor(nextElements, nextXml = '', nextTitle = '') {
-    if (!Array.isArray(nextElements) || nextElements.length === 0) return false;
-    const titleToUse = nextTitle || scoreTitle;
-    const xmlToUse = nextXml || buildMusicXmlFromElements(titleToUse, nextElements);
-
-    setElements(nextElements);
-    setSelectedElementId(nextElements[0].id);
-    setMusicXmlText(xmlToUse);
-    if (nextTitle) setScoreTitle(nextTitle);
-    persistCurrentWork(titleToUse, nextElements, xmlToUse);
-    return true;
-  }
-
-  async function loadScoreState(targetScoreId, seedData = null) {
+  async function loadScoreState(targetScoreId, preferredSelectionId = '') {
     const id = targetScoreId || scoreId;
     if (!id) return false;
 
-    let nextRevision = Number(seedData?.revision ?? revision) || 1;
-    let nextTitle = seedData?.title || scoreTitle;
-    let nextXml = extractXmlFromPayload(seedData) || '';
-    let parsedElements = extractElementsFromNotation(seedData);
+    let notation;
+    let content;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      [notation, content] = await Promise.all([
+        noteflowService.getScoreNotation(id),
+        noteflowService.getScoreContent(id),
+      ]);
+      if (Number(notation.revision) === Number(content.revision)) break;
+    }
+    if (Number(notation?.revision) !== Number(content?.revision)) {
+      throw new Error('The score changed while it was loading. Please retry.');
+    }
 
+    const parsedElements = extractElementsFromNotation(notation);
+    if (!Array.isArray(parsedElements) || parsedElements.length === 0) {
+      throw new Error('The score notation endpoint returned no supported musical elements.');
+    }
+
+    const nextTitle = notation.title || scoreTitle;
+    const nextXml = extractXmlFromPayload(content);
+    if (!nextXml) {
+      throw new Error('The score content endpoint returned no MusicXML.');
+    }
+    setScoreNotation(notation);
+    revisionRef.current = Number(content.revision);
+    setRevision(revisionRef.current);
+    setScoreTitle(nextTitle);
+    setMusicXmlText(nextXml);
+    setKeySignature(notation.key_signature || 'C');
+    setTimeSignature(notation.time_signature || '4/4');
+    const firstClef = notation.parts?.[0]?.measures?.[0]?.clef;
+    setActiveClef(firstClef === 'F' ? 'bass' : firstClef === 'C' ? 'alto' : 'treble');
+    setElements(parsedElements);
+    const preferredElement = parsedElements.find((element) => (
+      element.id === preferredSelectionId ||
+      element.tone_ids?.includes(preferredSelectionId)
+    ));
+    const selectedId = preferredElement && preferredSelectionId
+      ? preferredSelectionId
+      : parsedElements[0].tone_ids?.[0] || parsedElements[0].id;
+    const selectedItem = parsedElements.find((element) => (
+      element.id === selectedId || element.tone_ids?.includes(selectedId)
+    ));
+    setSelectedElementId(selectedId);
+    if (selectedItem) {
+      setPropDuration(Number(selectedItem.duration) || 1);
+      if (selectedItem.kind !== 'rest') {
+        const tone = getSelectedTone(selectedItem, selectedId);
+        setPropPitch(tone?.pitch || selectedItem.pitch || 'C');
+        setPropOctave(Number(tone?.octave ?? selectedItem.octave ?? 4));
+        setPropAccidental(tone?.accidental || selectedItem.accidental || '');
+      }
+    }
+    setAddPartId(notation.parts[0]?.id || '');
+    setAddMeasureNumber(Number(notation.parts[0]?.measures?.[0]?.number) || 1);
+    setAddVoiceId(notation.parts[0]?.measures?.[0]?.elements?.[0]?.voice_id || '1');
+    setAddPosition(0);
+    return true;
+  }
+
+  async function reloadAfterRevisionConflict(targetScoreId, preferredSelectionId = '') {
     try {
-      const notation = await noteflowService.getScoreNotation(id);
-      if (notation?.revision !== undefined && notation?.revision !== null) {
-        nextRevision = Number(notation.revision);
-      }
-      if (notation?.title) nextTitle = notation.title;
-      const fromNotation = extractElementsFromNotation(notation);
-      if (fromNotation && fromNotation.length > 0) {
-        parsedElements = fromNotation;
-      }
-      const xmlFromNotation = extractXmlFromPayload(notation);
-      if (xmlFromNotation) nextXml = xmlFromNotation;
-    } catch {
-      // Продовжуємо перевірку
-    }
-
-    try {
-      const content = await noteflowService.getScoreContent(id);
-      if (content?.revision !== undefined && content?.revision !== null) {
-        nextRevision = Number(content.revision);
-      }
-      const xmlFromContent = extractXmlFromPayload(content);
-      if (xmlFromContent) {
-        nextXml = xmlFromContent;
-      }
-      const fromContent = extractElementsFromNotation(content);
-      if ((!parsedElements || parsedElements.length === 0) && fromContent && fromContent.length > 0) {
-        parsedElements = fromContent;
-      }
-    } catch {
-      // Продовжуємо перевірку
-    }
-
-    if ((!parsedElements || parsedElements.length === 0) && nextXml) {
-      parsedElements = parseMusicXmlToElements(nextXml);
-    }
-
-    setRevision(nextRevision);
-    if (nextTitle) setScoreTitle(nextTitle);
-    if (nextXml) setMusicXmlText(nextXml);
-
-    if (Array.isArray(parsedElements) && parsedElements.length > 0) {
-      applyRecognizedElementsToEditor(parsedElements, nextXml, nextTitle);
+      await loadScoreState(targetScoreId, preferredSelectionId);
       return true;
+    } catch (error) {
+      setErrorBanner(getApiErrorMessage(error, 'Could not refresh the latest score state.'));
+      return false;
     }
-
-    return Boolean(nextXml);
   }
 
   async function handleStartAndPollRecognition(targetFileId) {
@@ -903,7 +971,6 @@ export default function App() {
         title: scoreTitle || 'Розпізнана сторінка',
       });
       const recId = String(started?.id ?? started?.recognition_id ?? started?.job_id ?? '');
-      setRecognitionId(recId);
       setStatusBanner(`Розпізнавання запущено (ID: ${recId || 'очікування'})...`);
 
       let currentStatus = String(started?.status || 'pending').toLowerCase();
@@ -936,62 +1003,15 @@ export default function App() {
       }
 
       setRecognitionStatus('completed');
-
-      const directXmlFromJob = extractXmlFromPayload(latest);
-      const directElementsFromJob =
-        extractElementsFromNotation(latest) ||
-        (directXmlFromJob ? parseMusicXmlToElements(directXmlFromJob) : null);
-
-      let imported = null;
-      try {
-        imported = await noteflowService.importScore({
-          recognition_id: recId || undefined,
-        });
-      } catch (importErr) {
-        const msg = String(importErr?.message || '');
-        if (!msg.toLowerCase().includes('field required')) {
-          throw importErr;
-        }
+      const imported = await noteflowService.importScore({ recognition_id: recId });
+      const importedScoreId = extractScoreIdFromPayload(imported);
+      if (!importedScoreId) {
+        throw new Error('Score import did not return a backend score ID.');
       }
-
-      const mergedSeed = {
-        ...(latest || {}),
-        ...(imported || {}),
-        musicxml: extractXmlFromPayload(imported) || directXmlFromJob || '',
-      };
-
-      const importedScoreId =
-        extractScoreIdFromPayload(imported) || extractScoreIdFromPayload(latest);
-
-      let loadedToEditor = false;
-      if (importedScoreId) {
-        setScoreId(importedScoreId);
-        loadedToEditor = await loadScoreState(importedScoreId, mergedSeed);
-      }
-
-      if (!loadedToEditor) {
-        const fallbackElements =
-          directElementsFromJob ||
-          extractElementsFromNotation(mergedSeed) ||
-          (mergedSeed.musicxml ? parseMusicXmlToElements(mergedSeed.musicxml) : null);
-
-        if (fallbackElements && fallbackElements.length > 0) {
-          applyRecognizedElementsToEditor(
-            fallbackElements,
-            mergedSeed.musicxml,
-            mergedSeed.title
-          );
-          loadedToEditor = true;
-        } else if (mergedSeed.musicxml) {
-          setMusicXmlText(mergedSeed.musicxml);
-        }
-      }
-
-      setStatusBanner(
-        loadedToEditor
-          ? 'Розпізнані ноти та акорди виведено на полотно — клікніть будь-який елемент, щоб відредагувати.'
-          : 'Розпізнавання завершено — поточні ноти збережено на полотні для редагування.'
-      );
+      setScoreId(importedScoreId);
+      setActiveArchiveId('');
+      await loadScoreState(importedScoreId);
+      setStatusBanner('Розпізнану партитуру завантажено з backend для редагування.');
     } catch (err) {
       setRecognitionStatus('failed');
       setErrorBanner(
@@ -1002,97 +1022,158 @@ export default function App() {
     }
   }
 
-  function handleAddNote() {
-    const lastMeasure =
-      elements.length > 0
+  async function handleAddNote() {
+    if (!scoreId) {
+      setErrorBanner('Спочатку розпізнайте та імпортуйте партитуру перед редагуванням.');
+      return;
+    }
+    if (mutationInFlightRef.current) return;
+    if (!Number.isFinite(Number(addPosition)) || Number(addPosition) < 0) {
+      setErrorBanner('Вкажіть коректну позицію ноти в межах такту.');
+      return;
+    }
+    mutationInFlightRef.current = true;
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const response = await noteflowService.addNote(scoreId, {
+        expected_revision: revisionRef.current,
+        measure_number: Number(addMeasureNumber),
+        part_id: addPartId,
+        voice_id: addVoiceId || undefined,
+        position: Number(addPosition),
+        pitch: addPitch,
+        octave: Number(addOctave),
+        accidental: addAccidental || null,
+        quarter_length: Number(addDuration),
+      });
+      revisionRef.current = Number(response.revision);
+      setRevision(revisionRef.current);
+      setMusicXmlText(response.musicxml);
+      await loadScoreState(scoreId, response.element_id);
+      setShowAddNoteForm(false);
+      setStatusBanner('Нову ноту додано та збережено в поточній ревізії.');
+    } catch (err) {
+      if (err?.status === 409) {
+        if (await reloadAfterRevisionConflict(scoreId, selectedElementId)) {
+          setErrorBanner('Партитуру змінили в іншому запиті. Дані оновлено; перевірте позицію та повторіть додавання.');
+        }
+      } else {
+        setErrorBanner(getApiErrorMessage(err, 'Не вдалося додати ноту.'));
+      }
+    } finally {
+      mutationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleAddRest() {
+    if (!scoreId) {
+      setErrorBanner('Спочатку розпізнайте та імпортуйте партитуру перед редагуванням.');
+      return;
+    }
+    if (mutationInFlightRef.current) return;
+    mutationInFlightRef.current = true;
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const measureNumber = elements.length > 0
         ? Math.max(...elements.map((e) => Number(e.measure_number) || 1))
         : 1;
-    const newId = `note-${Date.now()}`;
-    const newNote = {
-      id: newId,
-      kind: 'note',
-      pitch: 'C',
-      octave: 4,
-      accidental: '',
-      notes: [{ pitch: 'C', octave: 4, accidental: '' }],
-      duration: 1,
-      type: 'quarter',
-      dotted: false,
-      measure_number: lastMeasure,
-      part_id: 'P1',
-      voice_id: '1',
-    };
-    const next = [...elements, newNote];
-    setElements(next);
-    setSelectedElementId(newId);
-    const nextXml = buildMusicXmlFromElements(scoreTitle, next);
-    setMusicXmlText(nextXml);
-    persistCurrentWork(scoreTitle, next, nextXml);
-    setStatusBanner('Додано нову ноту.');
-  }
-
-  function handleDeleteSelected() {
-    if (!selectedElementId) return;
-    const next = elements.filter((el) => el.id !== selectedElementId);
-    setElements(next);
-    setSelectedElementId(next[0]?.id || '');
-    const nextXml = buildMusicXmlFromElements(scoreTitle, next);
-    setMusicXmlText(nextXml);
-    persistCurrentWork(scoreTitle, next, nextXml);
-    setStatusBanner('Вибраний елемент видалено.');
-  }
-
-  function handleApplyElementProperties(e) {
-    e.preventDefault();
-    if (!selectedElement) return;
-
-    const durNum = Number(propDuration) || 1;
-    const next = elements.map((el) => {
-      if (el.id !== selectedElement.id) return el;
-      if (el.kind === 'rest') {
-        return {
-          ...el,
-          duration: durNum,
-          type: 'rest',
-        };
+      const partId = elements.find((e) => e.part_id)?.part_id || 'P1';
+      const response = await noteflowService.addRest(scoreId, {
+        expected_revision: revisionRef.current,
+        measure_number: measureNumber,
+        part_id: partId,
+        quarter_length: 1,
+      });
+      revisionRef.current = Number(response.revision);
+      setRevision(revisionRef.current);
+      setMusicXmlText(response.musicxml);
+      await loadScoreState(scoreId, response.element_id);
+      setStatusBanner('Нову паузу додано та збережено в поточній ревізії.');
+    } catch (err) {
+      if (err?.status === 409) {
+        if (await reloadAfterRevisionConflict(scoreId, selectedElementId)) {
+          setErrorBanner('Партитуру змінили в іншому запиті. Дані оновлено; повторіть додавання паузи.');
+        }
+      } else {
+        setErrorBanner(getApiErrorMessage(err, 'Не вдалося додати паузу.'));
       }
+    } finally {
+      mutationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
 
-      const tones =
-        Array.isArray(chordNotes) && chordNotes.length > 0
-          ? chordNotes.map((t, idx) =>
-              idx === 0
-                ? {
-                    pitch: propPitch,
-                    octave: Number(propOctave) || 4,
-                    accidental: propAccidental,
-                  }
-                : normalizeTone(t)
-            )
-          : [
-              {
-                pitch: propPitch,
-                octave: Number(propOctave) || 4,
-                accidental: propAccidental,
-              },
-            ];
+  async function handleDeleteSelected() {
+    if (!selectedElementId || !scoreId) return;
+    if (mutationInFlightRef.current) return;
+    mutationInFlightRef.current = true;
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const response =
+        selectedElement?.kind === 'rest'
+          ? await noteflowService.deleteRest(scoreId, selectedElementId, revisionRef.current)
+          : await noteflowService.deleteNote(scoreId, selectedElementId, revisionRef.current);
+      revisionRef.current = Number(response.revision);
+      setRevision(revisionRef.current);
+      setMusicXmlText(response.musicxml);
+      await loadScoreState(scoreId);
+      setStatusBanner('Вибраний елемент видалено та збережено.');
+    } catch (err) {
+      if (err?.status === 409) {
+        if (await reloadAfterRevisionConflict(scoreId, selectedElementId)) {
+          setErrorBanner('Партитуру змінили в іншому запиті. Дані оновлено; перевірте вибір і повторіть видалення.');
+        }
+      } else {
+        setErrorBanner(getApiErrorMessage(err, 'Не вдалося видалити елемент.'));
+      }
+    } finally {
+      mutationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
 
-      return {
-        ...el,
-        kind: tones.length > 1 ? 'chord' : 'note',
-        pitch: tones[0].pitch,
-        octave: tones[0].octave,
-        accidental: tones[0].accidental,
-        notes: tones,
-        duration: durNum,
-        type: durationToType(durNum),
-      };
-    });
-
-    setElements(next);
-    const nextXml = buildMusicXmlFromElements(scoreTitle, next);
-    setMusicXmlText(nextXml);
-    persistCurrentWork(scoreTitle, next, nextXml);
-    setStatusBanner('Властивості елемента оновлено.');
+  async function handleApplyElementProperties(e) {
+    e.preventDefault();
+    if (!selectedElement || !scoreId) return;
+    if (mutationInFlightRef.current) return;
+    mutationInFlightRef.current = true;
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const durNum = Number(propDuration) || 1;
+      const response = selectedElement.kind === 'rest'
+        ? await noteflowService.updateRest(scoreId, selectedElementId, {
+            expected_revision: revisionRef.current,
+            quarter_length: durNum,
+          })
+        : await noteflowService.updateNote(scoreId, selectedElementId, {
+            expected_revision: revisionRef.current,
+            pitch: propPitch,
+            octave: Number(propOctave),
+            accidental: propAccidental || null,
+            quarter_length: durNum,
+          });
+      revisionRef.current = Number(response.revision);
+      setRevision(revisionRef.current);
+      setMusicXmlText(response.musicxml);
+      await loadScoreState(scoreId, selectedElementId);
+      setStatusBanner('Властивості елемента оновлено та збережено.');
+    } catch (err) {
+      if (err?.status === 409) {
+        if (await reloadAfterRevisionConflict(scoreId, selectedElementId)) {
+          setErrorBanner('Партитуру змінили в іншому запиті. Дані оновлено; перевірте ноту і повторіть зміну.');
+        }
+      } else {
+        setErrorBanner(getApiErrorMessage(err, 'Не вдалося оновити елемент.'));
+      }
+    } finally {
+      mutationInFlightRef.current = false;
+      setBusy(false);
+    }
   }
 
   function handleSaveArchive() {
@@ -1104,17 +1185,17 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
-      const nextXml = musicXmlText?.trim() || buildMusicXmlFromElements(scoreTitle, elements);
-      setMusicXmlText(nextXml);
-      persistCurrentWork(scoreTitle, elements, nextXml);
-
-      if (scoreId) {
-        const exp = await noteflowService.createExport(scoreId, {
-          format: 'musicxml',
-        });
-        setExportJob(exp);
+      if (!scoreId) {
+        throw new Error('Спочатку розпізнайте та імпортуйте партитуру.');
       }
-      setStatusBanner('Зміни збережено та підготовлено до експорту.');
+      const version = await noteflowService.createVersion(scoreId, {
+        expected_revision: revision,
+        description: `Saved by NoteFlow at revision ${revision}`,
+      });
+      const exp = await noteflowService.createExport(scoreId, { format: 'musicxml' });
+      setExportJob(exp);
+      await loadScoreState(scoreId);
+      setStatusBanner(`Створено версію ${version.version_number} та експорт MusicXML.`);
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Помилка збереження або експорту.'));
     } finally {
@@ -1122,15 +1203,37 @@ export default function App() {
     }
   }
 
-  function handleDownloadMusicXml() {
-    const xmlContent = musicXmlText?.trim() || buildMusicXmlFromElements(scoreTitle, elements);
-    const blob = new Blob([xmlContent], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(scoreTitle || 'score').replace(/[^\w\-а-яА-ЯіїєґІЇЄҐ ]+/g, '_')}.musicxml`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function handleCreateExport(format) {
+    if (!scoreId) {
+      setErrorBanner('Спочатку розпізнайте та імпортуйте партитуру.');
+      return;
+    }
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      let exp = await noteflowService.createExport(scoreId, { format });
+      setExportJob(exp);
+      for (let attempt = 0; exp.status === 'processing' || exp.status === 'pending'; attempt += 1) {
+        if (attempt >= 60) {
+          throw new Error('Export did not finish in time. Check its status and try again.');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        exp = await noteflowService.getExportStatus(exp.id);
+        setExportJob(exp);
+      }
+      if (exp.status === 'failed') {
+        throw new Error(exp.error_message || `The ${format} export failed.`);
+      }
+      if (exp.status !== 'completed' || !exp.id) {
+        throw new Error(`Unexpected export status: ${exp.status}`);
+      }
+      await noteflowService.downloadExport(exp.id, format);
+      setStatusBanner(`Експорт ${format.toUpperCase()} створено.`);
+    } catch (err) {
+      setErrorBanner(getApiErrorMessage(err, `Не вдалося експортувати ${format}.`));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -1165,12 +1268,49 @@ export default function App() {
 
         <div className="meta-pills">
           <span className="meta-pill">Ревізія: {revision}</span>
+          {isAuthenticated ? (
+            <button type="button" className="btn btn-secondary" onClick={handleLogout}>Вийти</button>
+          ) : (
+            <>
+              <input
+                className="input"
+                type="text"
+                placeholder="Ім'я"
+                value={authUsername}
+                onChange={(e) => setAuthUsername(e.target.value)}
+              />
+              <input
+                className="input"
+                type="email"
+                placeholder="Email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+              />
+              <input
+                className="input"
+                type="password"
+                placeholder="Пароль"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+              />
+              <button type="button" className="btn btn-secondary" onClick={handleLogin} disabled={busy}>Увійти</button>
+              <button type="button" className="btn btn-primary" onClick={handleRegister} disabled={busy}>Реєстрація</button>
+            </>
+          )}
         </div>
       </header>
 
       <div className="action-toolbar">
-        <button type="button" className="btn btn-secondary" onClick={handleAddNote} disabled={busy}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowAddNoteForm((visible) => !visible)}
+          disabled={busy || !scoreId}
+        >
           + Нота
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={handleAddRest} disabled={busy || !scoreId}>
+          + Пауза
         </button>
         <button
           type="button"
@@ -1335,25 +1475,44 @@ export default function App() {
                 Клікніть по ноті, акорду або паузі на нотоносці чи у смужці під ним, щоб відредагувати їх праворуч.
               </p>
 
-              <VexFlowStaff
-                elements={elements}
-                selectedElementId={selectedElementId}
-                onSelectElement={(id) => setSelectedElementId(id)}
-              />
+              {scoreNotation ? (
+                <ScoreRenderer
+                  notation={scoreNotation}
+                  selectedElementId={selectedElementId}
+                  onSelectElement={selectElement}
+                />
+              ) : (
+                <VexFlowStaff
+                  elements={elements}
+                  selectedElementId={selectedElementId}
+                  onSelectElement={selectElement}
+                  clef={activeClef}
+                  timeSignature={timeSignature}
+                  keySignature={keySignature}
+                />
+              )}
 
               <div className="element-strip">
                 {elements.map((el, idx) => {
-                  const active = el.id === selectedElementId;
+                  const active = el.id === selectedElementId ||
+                    el.tone_ids?.includes(selectedElementId);
+                  const selectionId = el.kind === 'chord'
+                    ? el.tone_ids?.[0] || el.id
+                    : el.id;
                   const label =
                     el.kind === 'rest'
                       ? `#${idx + 1} Пауза`
-                      : `#${idx + 1} ${el.pitch || 'C'}${el.octave || 4}${formatAccidentalSymbol(el.accidental)}`;
+                      : el.kind === 'chord'
+                        ? `#${idx + 1} Акорд (${el.notes.map((tone) => (
+                            `${tone.pitch}${tone.octave}${formatAccidentalSymbol(tone.accidental)}`
+                          )).join(' ')})`
+                        : `#${idx + 1} ${el.pitch || 'C'}${el.octave ?? 4}${formatAccidentalSymbol(el.accidental)}`;
                   return (
                     <button
                       key={el.id}
                       type="button"
                       className={`chip ${active ? 'chip-active' : ''}`}
-                      onClick={() => setSelectedElementId(el.id)}
+                      onClick={() => selectElement(selectionId)}
                     >
                       {label}
                     </button>
@@ -1441,6 +1600,124 @@ export default function App() {
               ) : (
                 <p className="muted-text">Оберіть елемент на нотоносці.</p>
               )}
+
+              {showAddNoteForm && (
+                <form onSubmit={handleAddNote} className="props-form add-note-form">
+                  <h4>Додати ноту в партитуру</h4>
+                  <label className="field-label" htmlFor="add-note-part">Партія</label>
+                  <select
+                    id="add-note-part"
+                    className="input"
+                    value={addPartId}
+                    onChange={(event) => {
+                      setAddPartId(event.target.value);
+                      const part = scoreNotation?.parts?.find(
+                        (item) => String(item.id) === event.target.value
+                      );
+                      setAddMeasureNumber(Number(part?.measures?.[0]?.number) || 1);
+                      setAddVoiceId('1');
+                    }}
+                    required
+                  >
+                    {addPartOptions.map((part) => (
+                      <option key={part.id} value={part.id}>{part.name}</option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-measure">Тактовий номер</label>
+                  <select
+                    id="add-note-measure"
+                    className="input"
+                    value={addMeasureNumber}
+                    onChange={(event) => setAddMeasureNumber(Number(event.target.value))}
+                    required
+                  >
+                    {addMeasureOptions.map((measureNumber) => (
+                      <option key={measureNumber} value={measureNumber}>{measureNumber}</option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-voice">Голос</label>
+                  <select
+                    id="add-note-voice"
+                    className="input"
+                    value={addVoiceId}
+                    onChange={(event) => setAddVoiceId(event.target.value)}
+                  >
+                    {addVoiceOptions.map((voiceId) => (
+                      <option key={voiceId} value={voiceId}>{voiceId}</option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-position">
+                    Позиція в такті (чверті)
+                  </label>
+                  <input
+                    id="add-note-position"
+                    className="input"
+                    type="number"
+                    min="0"
+                    step="0.125"
+                    value={addPosition}
+                    onChange={(event) => setAddPosition(event.target.value)}
+                    required
+                  />
+
+                  <label className="field-label" htmlFor="add-note-pitch">Нота</label>
+                  <select
+                    id="add-note-pitch"
+                    className="input"
+                    value={addPitch}
+                    onChange={(event) => setAddPitch(event.target.value)}
+                  >
+                    {PITCHES.map((pitch) => <option key={pitch} value={pitch}>{pitch}</option>)}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-octave">Октава</label>
+                  <select
+                    id="add-note-octave"
+                    className="input"
+                    value={addOctave}
+                    onChange={(event) => setAddOctave(Number(event.target.value))}
+                  >
+                    {OCTAVES.map((octave) => (
+                      <option key={octave} value={octave}>{octave}</option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-accidental">Альтерація</label>
+                  <select
+                    id="add-note-accidental"
+                    className="input"
+                    value={addAccidental}
+                    onChange={(event) => setAddAccidental(event.target.value)}
+                  >
+                    {ACCIDENTALS.map((accidental) => (
+                      <option key={accidental.value} value={accidental.value}>
+                        {accidental.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label className="field-label" htmlFor="add-note-duration">Тривалість</label>
+                  <select
+                    id="add-note-duration"
+                    className="input"
+                    value={addDuration}
+                    onChange={(event) => setAddDuration(Number(event.target.value))}
+                  >
+                    {DURATIONS.map((duration) => (
+                      <option key={duration.value} value={duration.value}>
+                        {duration.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    Додати й зберегти ноту
+                  </button>
+                </form>
+              )}
             </div>
           </section>
 
@@ -1455,8 +1732,14 @@ export default function App() {
                 >
                   {showXmlEditor ? 'Сховати XML' : 'Показати XML'}
                 </button>
-                <button type="button" className="btn btn-secondary" onClick={handleDownloadMusicXml}>
-                  Завантажити .musicxml
+                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('musicxml')} disabled={busy || !scoreId}>
+                  MusicXML
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('midi')} disabled={busy || !scoreId}>
+                  MIDI
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('pdf')} disabled={busy || !scoreId}>
+                  PDF
                 </button>
               </div>
             </div>

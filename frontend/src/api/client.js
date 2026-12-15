@@ -1,30 +1,48 @@
-const TOKEN_KEY = 'noteflow_access_token';
-
-const DEMO_USER = {
-  username: 'noteflow_studio',
-  email: 'studio@noteflow.app',
-  password: 'StudioUser!2026',
-};
-
-let authPromise = null;
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+let accessToken = null;
+let guestToken = null;
 
 export const getToken = () => {
-  const raw = localStorage.getItem(TOKEN_KEY);
-  if (!raw) return null;
-  const cleaned = String(raw).trim();
-  if (!cleaned || cleaned === 'null' || cleaned === 'undefined') {
-    return null;
-  }
-  return cleaned;
+  return accessToken;
 };
 
 export const setToken = (token) => {
   if (token && String(token).trim() && token !== 'null' && token !== 'undefined') {
-    localStorage.setItem(TOKEN_KEY, String(token).trim());
+    accessToken = String(token).trim();
   }
 };
 
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+export const clearToken = () => {
+  accessToken = null;
+  guestToken = null;
+};
+
+export const setGuestToken = (token) => {
+  guestToken = token || null;
+};
+export const getGuestToken = () => guestToken;
+
+export async function downloadApiFile(url, filename) {
+  const headers = {};
+  const token = getToken() || guestToken;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}${url}`, {
+    headers,
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error(`Download failed with HTTP status ${response.status}`);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
 
 export const isAuthError = (err) => {
   if (!err) return false;
@@ -38,79 +56,6 @@ export const isAuthError = (err) => {
   );
 };
 
-async function requestDemoToken() {
-  try {
-    const loginRes = await fetch('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: DEMO_USER.email,
-        password: DEMO_USER.password,
-      }),
-    });
-
-    if (loginRes.ok) {
-      const loginData = await loginRes.json().catch(() => null);
-      if (loginData?.access_token) {
-        setToken(loginData.access_token);
-        return loginData.access_token;
-      }
-    }
-
-    const regRes = await fetch('/api/v1/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(DEMO_USER),
-    });
-
-    if (regRes.ok) {
-      const regData = await regRes.json().catch(() => null);
-      if (regData?.access_token) {
-        setToken(regData.access_token);
-        return regData.access_token;
-      }
-
-      const afterLogin = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: DEMO_USER.email,
-          password: DEMO_USER.password,
-        }),
-      });
-
-      if (afterLogin.ok) {
-        const afterData = await afterLogin.json().catch(() => null);
-        if (afterData?.access_token) {
-          setToken(afterData.access_token);
-          return afterData.access_token;
-        }
-      }
-    }
-  } catch {
-    // Ігноруємо помилки мережі при спробі отримати дев-токен
-  }
-
-  return getToken();
-}
-
-export async function ensureDemoToken(forceRefresh = false) {
-  if (!forceRefresh) {
-    const existing = getToken();
-    if (existing) return existing;
-  }
-
-  if (authPromise) {
-    return authPromise;
-  }
-
-  authPromise = requestDemoToken().finally(() => {
-    authPromise = null;
-  });
-
-  return authPromise;
-}
-
 async function rawFetch(url, options = {}) {
   const token = getToken();
   const headers = { ...(options.headers || {}) };
@@ -118,39 +63,20 @@ async function rawFetch(url, options = {}) {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  if (!token && guestToken) {
+    headers['Authorization'] = `Bearer ${guestToken}`;
+  }
 
   if (!(options.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
 
-  return fetch(url, { ...options, headers });
+  return fetch(url, { ...options, headers, credentials: 'include' });
 }
 
-export async function apiRequest(url, options = {}, allowRetryAuth = true) {
-  const isAuthRoute = url.includes('/auth/');
-
-  if (!isAuthRoute && !getToken()) {
-    await ensureDemoToken(false);
-  }
-
-  let response = await rawFetch(url, options);
-
-  if (!isAuthRoute && allowRetryAuth && (response.status === 401 || response.status === 422)) {
-    const cloned = response.clone();
-    const errBody = await cloned.json().catch(() => null);
-    const missingAuthHeader =
-      Array.isArray(errBody?.detail) &&
-      errBody.detail.some(
-        (item) => Array.isArray(item?.loc) && item.loc.includes('Authorization')
-      );
-
-    if (response.status === 401 || missingAuthHeader) {
-      const freshToken = await ensureDemoToken(true);
-      if (freshToken) {
-        response = await rawFetch(url, options);
-      }
-    }
-  }
+export async function apiRequest(url, options = {}) {
+  const resolvedUrl = /^https?:\/\//i.test(url) ? url : `${API_BASE_URL}${url}`;
+  let response = await rawFetch(resolvedUrl, options);
 
   if (response.status === 204) {
     return null;

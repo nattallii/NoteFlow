@@ -15,7 +15,7 @@ class ExportResponse(BaseModel):
 
     id: uuid.UUID
     score_id: uuid.UUID
-    version_id: uuid.UUID
+    version_id: uuid.UUID | None
     format: str
     status: Literal["pending", "processing", "completed", "failed"]
     error_message: str | None

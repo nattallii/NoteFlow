@@ -15,18 +15,14 @@ npm install
 npm run dev
 ```
 
-The local API defaults are Music Project `http://localhost:8002/api/v1`,
-Music Recognition `http://localhost:8003/api/v1`, and Music Editor
-`http://localhost:8004/api/v1`. Override these with Vite environment variables
-when the services are hosted elsewhere:
+The Local API requests use the Vite proxy and `/api/v1` routes. Set
+`VITE_API_BASE_URL` when the frontend should call a different API base URL
+directly.
 
-- `VITE_MUSIC_PROJECT_API_URL`
-- `VITE_MUSIC_RECOGNITION_API_URL`
-- `VITE_MUSIC_EDITOR_API_URL`
-
-Paste a valid Auth Service access token into the recognition form. The token is
-kept in component state only and is sent to the services for the duration of
-the workflow; it is not persisted in browser storage.
+Visitors can create a temporary guest session and upload, recognize, edit,
+and export a score without authentication. Guest and access tokens are kept
+as HttpOnly cookies; the frontend no longer stores authentication tokens in
+localStorage. Registered users can access permanent projects and scores.
 
 ## Validation
 

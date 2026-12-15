@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import tempfile
@@ -51,6 +52,7 @@ class ExportService:
                     text=True,
                     timeout=180,
                     check=False,
+                    env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
                 )
             except subprocess.TimeoutExpired as exc:
                 raise ExportError("MuseScore PDF conversion timed out") from exc

@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { apiRequest, downloadApiFile } from './client';
 
 const API_PREFIX = '/api/v1';
 
@@ -14,20 +14,34 @@ function buildQueryString(params = {}) {
   return `?${search.toString()}`;
 }
 
-function extractMissingFieldDetails(err) {
-  const detail = err?.data?.detail;
-  if (!Array.isArray(detail) || detail.length === 0) return '';
-  const fields = detail
-    .map((item) => {
-      const loc = Array.isArray(item?.loc) ? item.loc.slice(1).join('.') || item.loc.join('.') : '';
-      const msg = item?.msg || '';
-      return loc ? `${loc} (${msg})` : msg;
-    })
-    .filter(Boolean);
-  return fields.length > 0 ? ` Поля сервера: ${fields.join(', ')}.` : '';
-}
-
 export const noteflowService = {
+  getCurrentAccount() {
+    return apiRequest(`${API_PREFIX}/auth/me`);
+  },
+  logout() {
+    return apiRequest(`${API_PREFIX}/auth/logout`, { method: 'POST' });
+  },
+  createGuestSession() {
+    return apiRequest(`${API_PREFIX}/auth/guest/session`, { method: 'POST' });
+  },
+  register(payload) {
+    return apiRequest(`${API_PREFIX}/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  login(payload) {
+    return apiRequest(`${API_PREFIX}/auth/login`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  refresh(refreshToken) {
+    return apiRequest(`${API_PREFIX}/auth/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  },
   // --- Проєкти та файли ---
   listProjects() {
     return apiRequest(`${API_PREFIX}/projects`);
@@ -37,6 +51,17 @@ export const noteflowService = {
     return apiRequest(`${API_PREFIX}/projects`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+  updateProject(projectId, payload) {
+    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  deleteProject(projectId) {
+    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
     });
   },
 
@@ -53,47 +78,23 @@ export const noteflowService = {
       throw new Error('Не обрано файл для завантаження.');
     }
 
-    const candidateFieldNames = ['upload', 'file', 'upload_file', 'document', 'source_file'];
-    let lastError = null;
+    const formData = new FormData();
+    formData.append('upload', file, file.name);
+    if (extraMeta?.title) formData.append('title', String(extraMeta.title));
+    return apiRequest(
+      `${API_PREFIX}/projects/${encodeURIComponent(projectId)}/files`,
+      { method: 'POST', body: formData }
+    );
+  },
 
-    for (const fieldName of candidateFieldNames) {
-      const formData = new FormData();
-      formData.append(fieldName, file, file.name);
-
-      if (extraMeta?.title) {
-        formData.append('title', String(extraMeta.title));
-      }
-
-      try {
-        return await apiRequest(
-          `${API_PREFIX}/projects/${encodeURIComponent(projectId)}/files`,
-          {
-            method: 'POST',
-            body: formData,
-          }
-        );
-      } catch (err) {
-        lastError = err;
-        const status = err?.status ?? err?.response?.status;
-        const msg = String(err?.message || '').toLowerCase();
-        const isValidationError =
-          status === 422 ||
-          status === 400 ||
-          msg.includes('field required') ||
-          msg.includes('unprocessable');
-
-        if (!isValidationError) {
-          throw err;
-        }
-      }
-    }
-
-    const fieldHint = extractMissingFieldDetails(lastError);
-    const baseMsg = lastError?.message || 'Сервер відхилив завантаження файлу (422).';
-    const enrichedErr = new Error(`${baseMsg}${fieldHint}`);
-    enrichedErr.status = lastError?.status;
-    enrichedErr.data = lastError?.data;
-    throw enrichedErr;
+  async uploadGuestFile(file) {
+    if (!file) throw new Error('Не обрано файл для завантаження.');
+    const formData = new FormData();
+    formData.append('upload', file, file.name);
+    return apiRequest(`${API_PREFIX}/guest/files`, {
+      method: 'POST',
+      body: formData,
+    });
   },
 
   // --- Розпізнавання та імпорт ---
@@ -186,6 +187,12 @@ export const noteflowService = {
       }
     );
   },
+  addRest(scoreId, payload) {
+    return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/rests`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 
   updateRest(scoreId, restId, payload) {
     return apiRequest(
@@ -214,6 +221,20 @@ export const noteflowService = {
       body: JSON.stringify(payload),
     });
   },
+  listVersions(scoreId) {
+    return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/versions`);
+  },
+  getVersion(scoreId, versionId) {
+    return apiRequest(
+      `${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/versions/${encodeURIComponent(versionId)}`
+    );
+  },
+  restoreVersion(scoreId, versionId, payload) {
+    return apiRequest(
+      `${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  },
 
   createExport(scoreId, payload) {
     return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/exports`, {
@@ -222,9 +243,15 @@ export const noteflowService = {
     });
   },
 
-  getExportStatus(scoreId, exportId) {
+  getExportStatus(exportId) {
     return apiRequest(
-      `${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/exports/${encodeURIComponent(exportId)}`
+      `${API_PREFIX}/exports/${encodeURIComponent(exportId)}`
+    );
+  },
+  downloadExport(exportId, format) {
+    return downloadApiFile(
+      `${API_PREFIX}/exports/${encodeURIComponent(exportId)}/download`,
+      `noteflow-export-${exportId}.${format === 'midi' ? 'mid' : format}`
     );
   },
 };

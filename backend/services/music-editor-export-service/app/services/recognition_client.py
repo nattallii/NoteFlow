@@ -9,14 +9,13 @@ class RecognitionClientError(RuntimeError):
 
 
 class RecognitionClient:
-    def __init__(self, authorization: str):
+    def __init__(self, authorization: str | None):
         self.authorization = authorization
 
     async def get_completed_result(self, recognition_id: str) -> tuple[str, str, str]:
-        headers = {
-            "Authorization": self.authorization,
-            "X-Internal-API-Key": settings.INTERNAL_API_KEY,
-        }
+        headers = {"X-Internal-API-Key": settings.INTERNAL_API_KEY}
+        if self.authorization:
+            headers["Authorization"] = self.authorization
         base = settings.MUSIC_RECOGNITION_SERVICE_URL.rstrip("/")
         timeout = httpx.Timeout(settings.RECOGNITION_REQUEST_TIMEOUT_SECONDS)
         async with httpx.AsyncClient(timeout=timeout) as client:

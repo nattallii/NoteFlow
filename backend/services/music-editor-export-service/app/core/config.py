@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     RECOGNITION_REQUEST_TIMEOUT_SECONDS: float = 30.0
     STORAGE_DIR: str = "/data/editor"
     EXPORT_STORAGE_DIR: str = "/data/editor/exports"
-    MUSESCORE_BIN: str = "musescore"
+    MUSESCORE_BIN: str = "musescore3"
     MAX_MUSICXML_BYTES: int = 5 * 1024 * 1024
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)

@@ -18,15 +18,25 @@ class MusicXMLService:
     @staticmethod
     def key_signature_name(key_obj) -> str | None:
         if isinstance(key_obj, key.Key):
-            key_obj = key.KeySignature(key_obj.sharps)
-        if isinstance(key_obj, key.KeySignature):
-            return key_obj.asKey().tonic.name.replace("-", "b")
+            sharps = key_obj.sharps
+        elif isinstance(key_obj, key.KeySignature):
+            sharps = key_obj.sharps
+        else:
+            return None
+        names = {
+            -7: "Cb", -6: "Gb", -5: "Db", -4: "Ab", -3: "Eb",
+            -2: "Bb", -1: "F", 0: "C", 1: "G", 2: "D",
+            3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#",
+        }
+        return names.get(sharps)
         return None
 
     @staticmethod
     def parse(musicxml: str):
-        if not musicxml or "<score-partwise" not in musicxml:
-            raise MusicXMLValidationError("Content is not a partwise MusicXML document")
+        if not musicxml or not any(
+            root_name in musicxml for root_name in ("<score-partwise", "<score-timewise")
+        ):
+            raise MusicXMLValidationError("Content is not a MusicXML score document")
         encoded = musicxml.encode("utf-8")
         if len(encoded) > settings.MAX_MUSICXML_BYTES:
             raise MusicXMLValidationError("MusicXML content exceeds the maximum allowed size")
@@ -43,6 +53,7 @@ class MusicXMLService:
             raise MusicXMLValidationError(f"Unable to parse MusicXML: {exc}") from exc
         if not isinstance(score, stream.Score) or not score.parts:
             raise MusicXMLValidationError("MusicXML must contain at least one score part")
+        MusicXMLService._restore_element_ids(score, root)
         notes_and_rests = list(score.recurse().notesAndRests)
         if not any(isinstance(element, (Note, chord.Chord)) for element in notes_and_rests):
             raise MusicXMLValidationError("MusicXML contains no recognized notes or chords")
@@ -54,11 +65,217 @@ class MusicXMLService:
         return score
 
     @staticmethod
+    def _restore_element_ids(score, root) -> None:
+        for event, candidate, tone_index, _ in MusicXMLService._musicxml_element_matches(score, root):
+            element_id = event.attrib.get("id")
+            if candidate is None or not element_id:
+                continue
+            if isinstance(candidate, chord.Chord) and tone_index is not None:
+                tone_ids = list(
+                    getattr(candidate, "_noteflow_tone_ids", [None] * len(candidate.pitches))
+                )
+                if len(tone_ids) != len(candidate.pitches):
+                    tone_ids = [None] * len(candidate.pitches)
+                parent_id = element_id
+                if "::tone::" in element_id:
+                    possible_parent, suffix = element_id.rsplit("::tone::", 1)
+                    if suffix.isdigit():
+                        parent_id = possible_parent
+                if tone_index == 0 or "::tone::" in element_id:
+                    candidate.id = parent_id
+                tone_ids[tone_index] = (
+                    element_id
+                    if "::tone::" in element_id
+                    else f"{parent_id}::tone::{tone_index}"
+                )
+                candidate._noteflow_tone_ids = tone_ids
+            elif not any(
+                child.tag.rsplit("}", 1)[-1] == "chord"
+                for child in event
+            ):
+                candidate.id = element_id
+
+    @staticmethod
+    def _musicxml_element_matches(score, root):
+        xml_parts = [
+            element for element in root
+            if element.tag.rsplit("}", 1)[-1] == "part"
+        ]
+        for part_index, xml_part in enumerate(xml_parts):
+            if part_index >= len(score.parts):
+                break
+            part = score.parts[part_index]
+            measures = list(part.getElementsByClass(stream.Measure))
+            xml_measures = [
+                element for element in xml_part
+                if element.tag.rsplit("}", 1)[-1] == "measure"
+            ]
+            for measure_index_value, xml_measure in enumerate(xml_measures):
+                if measure_index_value >= len(measures):
+                    break
+                measure = measures[measure_index_value]
+                elements = list(measure.recurse().notesAndRests)
+                cursor = 0.0
+                last_chord_offset = None
+                divisions = 1.0
+                matched_chord_tones: dict[int, set[int]] = {}
+                for event in xml_measure:
+                    tag = event.tag.rsplit("}", 1)[-1]
+                    if tag == "attributes":
+                        value = next(
+                            (
+                                child.text for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "divisions"
+                            ),
+                            None,
+                        )
+                        if value:
+                            divisions = float(value)
+                    elif tag in {"backup", "forward"}:
+                        duration = next(
+                            (
+                                child.text for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "duration"
+                            ),
+                            None,
+                        )
+                        if duration:
+                            adjustment = float(duration) / divisions
+                            cursor += adjustment if tag == "forward" else -adjustment
+                            last_chord_offset = None
+                    elif tag == "note":
+                        is_chord_tone = any(
+                            child.tag.rsplit("}", 1)[-1] == "chord"
+                            for child in event
+                        )
+                        duration_text = next(
+                            (
+                                child.text for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "duration"
+                            ),
+                            None,
+                        )
+                        quarter_length = (
+                            float(duration_text) / divisions if duration_text else 0.0
+                        )
+                        pitch_element = next(
+                            (
+                                child for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "pitch"
+                            ),
+                            None,
+                        )
+                        rest_element = any(
+                            child.tag.rsplit("}", 1)[-1] == "rest"
+                            for child in event
+                        )
+                        voice_text = next(
+                            (
+                                child.text for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "voice"
+                            ),
+                            None,
+                        )
+                        step = alter = octave = None
+                        if pitch_element is not None:
+                            pitch_values = {
+                                child.tag.rsplit("}", 1)[-1]: child.text
+                                for child in pitch_element
+                            }
+                            step = pitch_values.get("step")
+                            alter = float(pitch_values.get("alter") or 0)
+                            octave = int(pitch_values["octave"]) if pitch_values.get("octave") else None
+
+                        candidate = None
+                        candidate_tone_index = None
+                        event_offset = (
+                            last_chord_offset
+                            if is_chord_tone and last_chord_offset is not None
+                            else cursor
+                        )
+                        for item in elements:
+                            item_offset = float(item.getOffsetInHierarchy(measure))
+                            if abs(item_offset - event_offset) > 0.0001:
+                                continue
+                            if abs(float(item.duration.quarterLength) - quarter_length) > 0.0001:
+                                continue
+                            item_voice = item.getContextByClass(stream.Voice)
+                            if (
+                                voice_text
+                                and item_voice is not None
+                                and item_voice.id is not None
+                                and str(item_voice.id) != str(voice_text)
+                            ):
+                                continue
+                            if rest_element:
+                                if isinstance(item, Rest):
+                                    candidate = item
+                                    break
+                            elif step is not None:
+                                pitches = (
+                                    item.pitches
+                                    if isinstance(item, chord.Chord)
+                                    else [item.pitch]
+                                    if isinstance(item, Note)
+                                    else []
+                                )
+                                matching_indices = [
+                                    index
+                                    for index, pitch_obj in enumerate(pitches)
+                                    if pitch_obj.step == step
+                                    and pitch_obj.octave == octave
+                                    and float(
+                                        pitch_obj.accidental.alter
+                                        if pitch_obj.accidental
+                                        else 0
+                                    ) == alter
+                                ]
+                                if matching_indices:
+                                    candidate = item
+                                    if isinstance(item, chord.Chord):
+                                        matched = matched_chord_tones.setdefault(id(item), set())
+                                        candidate_tone_index = next(
+                                            (
+                                                index for index in matching_indices
+                                                if index not in matched
+                                            ),
+                                            matching_indices[0],
+                                        )
+                                        matched.add(candidate_tone_index)
+                                    break
+                        if candidate is not None:
+                            yield event, candidate, candidate_tone_index, is_chord_tone
+                        if not is_chord_tone:
+                            last_chord_offset = (
+                                cursor if isinstance(candidate, chord.Chord) else None
+                            )
+                            cursor += quarter_length
+
+    @staticmethod
     def serialize(score) -> str:
+        MusicXMLService.assign_stable_ids(score)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "score.musicxml"
             score.write("musicxml", fp=str(path))
-            musicxml = path.read_text(encoding="utf-8")
+            root = ElementTree.parse(path).getroot()
+            for event, element, tone_index, _ in MusicXMLService._musicxml_element_matches(
+                score,
+                root,
+            ):
+                if isinstance(element, chord.Chord) and tone_index is not None:
+                    tone_ids = element._noteflow_tone_ids
+                    tone_id = tone_ids[tone_index]
+                    if tone_index == 0 and tone_id == f"{element.id}::tone::0":
+                        event.set("id", str(element.id))
+                    else:
+                        event.set("id", str(tone_id))
+                else:
+                    event.set("id", str(element.id))
+            musicxml = ElementTree.tostring(
+                root,
+                encoding="unicode",
+                xml_declaration=True,
+            )
         if "<score-partwise" not in musicxml:
             raise MusicXMLValidationError("Serialized result is not valid MusicXML")
         return musicxml
@@ -95,6 +312,19 @@ class MusicXMLService:
                     else:
                         element.id = current_id
                     used_ids.add(str(element.id))
+                    if isinstance(element, chord.Chord):
+                        tone_ids = list(
+                            getattr(element, "_noteflow_tone_ids", [])
+                        )
+                        if len(tone_ids) != len(element.pitches):
+                            tone_ids = [None] * len(element.pitches)
+                        for tone_index in range(len(element.pitches)):
+                            tone_id = tone_ids[tone_index]
+                            if not isinstance(tone_id, str) or not tone_id or tone_id in used_ids:
+                                tone_id = f"{element.id}::tone::{tone_index}"
+                            tone_ids[tone_index] = tone_id
+                            used_ids.add(tone_id)
+                        element._noteflow_tone_ids = tone_ids
                     if kind == "rest":
                         rest_index += 1
                     elif kind == "chord":
@@ -202,6 +432,13 @@ class MusicXMLService:
                         "octave": octave,
                         "accidental": accidental,
                         "pitch_accidentals": pitch_accidentals,
+                        "tone_ids": (
+                            getattr(element, "_noteflow_tone_ids", None)
+                            or [
+                                f"{element_id}::tone::{index}"
+                                for index, _ in enumerate(element.pitches)
+                            ]
+                        ) if isinstance(element, chord.Chord) else [],
                         "duration": float(element.duration.quarterLength),
                         "type": element.duration.type,
                         "dotted": dotted,
@@ -247,10 +484,22 @@ class MusicXMLService:
 
     @staticmethod
     def find_element(score, element_id: str):
+        if "::tone::" in element_id:
+            element_id = element_id.rsplit("::tone::", 1)[0]
         for element in score.recurse().notesAndRests:
             if getattr(element, "id", None) == element_id:
                 return element
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Musical element not found")
+
+    @staticmethod
+    def find_chord_tone(score, element_id: str):
+        for element in score.recurse().notesAndRests:
+            if not isinstance(element, chord.Chord):
+                continue
+            tone_ids = getattr(element, "_noteflow_tone_ids", [])
+            if element_id in tone_ids:
+                return element, tone_ids.index(element_id)
+        return None
 
     @staticmethod
     def find_part(score, part_id: str | None):

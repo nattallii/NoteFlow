@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class CreateRecognitionRequest(BaseModel):
-    project_id: uuid.UUID
+    project_id: uuid.UUID | None = None
     file_id: uuid.UUID
 
 
@@ -20,7 +20,7 @@ class RecognitionTaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    project_id: uuid.UUID
+    project_id: uuid.UUID | None = None
     file_id: uuid.UUID
     status: Literal["pending", "processing", "completed", "failed"]
     error_message: str | None
@@ -42,6 +42,7 @@ class RecognitionResultOut(BaseModel):
     page_count: int
     engine_name: str
     engine_version: str
+    diagnostics: dict[str, int]
     created_at: datetime
 
 

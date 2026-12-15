@@ -1,24 +1,100 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response, Cookie, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import RefreshRequest, Token, UserLogin, UserCreate
+from app.core.jwt import create_guest_token
+from app.core.config import settings
+import jwt
+from jwt import PyJWTError
 from app.db.session import get_db
 from app.services.auth_service import login_user, register_user
 from app.services.auth_service import refresh_user_tokens
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+
+@router.get("/me")
+async def get_current_account(
+    access_cookie: str | None = Cookie(default=None, alias="noteflow_access"),
+    guest_cookie: str | None = Cookie(default=None, alias="noteflow_guest"),
+):
+    if not access_cookie and not guest_cookie:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authorization token required")
+    try:
+        token = access_cookie or guest_cookie
+        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
+        if payload.get("type") == "guest":
+            return {"guest_session_id": str(payload["sub"]), "authenticated": False, "kind": "guest"}
+        if payload.get("type") != "access":
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "An access token is required")
+        return {"user_id": int(payload["sub"]), "authenticated": True}
+    except HTTPException:
+        raise
+    except (PyJWTError, KeyError, TypeError, ValueError):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+
+
+@router.post("/guest/session")
+async def create_guest_session(response: Response):
+    guest_token, session_id = create_guest_token()
+    response.set_cookie(
+        "noteflow_guest",
+        guest_token,
+        httponly=True,
+        samesite="lax",
+        max_age=settings.GUEST_SESSION_EXPIRE_MINUTES * 60,
+    )
+    return {
+        "guest_token": guest_token,
+        "guest_session_id": session_id,
+        "token_type": "guest",
+    }
+
 @router.post("/login", response_model=Token)
-async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
-    return await login_user(db, payload.email, payload.password)
+async def login(payload: UserLogin, response: Response, db: AsyncSession = Depends(get_db)):
+    tokens = await login_user(db, payload.email, payload.password)
+    response.set_cookie(
+        "noteflow_access",
+        tokens["access_token"],
+        httponly=True,
+        samesite="lax",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.delete_cookie("noteflow_guest", path="/")
+    return tokens
 
 @router.post("/register", response_model=Token)
-async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
-    return await register_user(db,payload.username, payload.email, payload.password)
+async def register(payload: UserCreate, response: Response, db: AsyncSession = Depends(get_db)):
+    tokens = await register_user(db, payload.username, payload.email, payload.password)
+    response.set_cookie(
+        "noteflow_access",
+        tokens["access_token"],
+        httponly=True,
+        samesite="lax",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.delete_cookie("noteflow_guest", path="/")
+    return tokens
 
 
 @router.post("/refresh", response_model=Token)
-async def refresh(payload: RefreshRequest):
-    return refresh_user_tokens(payload.refresh_token)
+async def refresh(payload: RefreshRequest, response: Response):
+    tokens = refresh_user_tokens(payload.refresh_token)
+    response.set_cookie(
+        "noteflow_access",
+        tokens["access_token"],
+        httponly=True,
+        samesite="lax",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.delete_cookie("noteflow_guest", path="/")
+    return tokens
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    response.delete_cookie("noteflow_access", path="/")
+    response.delete_cookie("noteflow_guest", path="/")
+    return {"logged_out": True}
 
 

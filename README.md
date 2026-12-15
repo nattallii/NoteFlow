@@ -2,7 +2,11 @@
 
 **NoteFlow** is a web-based platform for bringing printed sheet music into an editable digital workspace. Users can upload sheet-music images, convert the visual notation into digital score data, edit the resulting music, and save or export it for later use.
 
-The project is currently under development. Authentication is implemented, while optical music recognition and the score-editing experience are planned application features.
+The repository includes authentication, project and file management, Audiveris
+recognition, MusicXML score import, interactive VexFlow rendering, backend
+editing, versioning, and MusicXML/MIDI/PDF export. External OMR quality depends
+on Audiveris and the scan; failed recognition is reported instead of replaced
+with demo notation.
 
 ## Project Overview
 
@@ -18,13 +22,26 @@ NoteFlow uses a microservices-oriented architecture:
 - Docker Compose runs the services consistently across development
   environments.
 
-Planned core capabilities include:
+Implemented core capabilities include:
 
 - Uploading sheet-music images.
 - Automatic optical music recognition (OMR).
 - Conversion of recognized notation into editable digital scores.
 - Score editing and playback tools.
-- Saving projects and exporting completed scores.
+- Saving project revisions and exporting completed scores as MusicXML, MIDI,
+  or PDF.
+
+## Guest and Authenticated Modes
+
+Unauthenticated visitors can upload PNG/JPG/PDF files, start Audiveris
+recognition, edit the actual result, create temporary versions, and export
+without creating a project or account. Guest resources are isolated by a signed
+guest JWT and HttpOnly cookie and expire after
+`GUEST_SESSION_EXPIRE_MINUTES` (default 24 hours).
+
+Permanent projects, project files, saved scores, and versions remain JWT
+protected. Guest-to-account migration is not yet implemented; guests should
+save/export their work before their session expires.
 
 ## Technology Stack
 

@@ -61,16 +61,14 @@ class AudiverisEngine(OMREngine):
                 detail = (result.stderr or result.stdout or "unknown error").strip()
                 raise OMREngineError(f"Audiveris failed: {detail[:500]}")
 
-            candidates = (
-                sorted(page_dir.rglob("*.musicxml"), key=lambda path: path.stat().st_mtime)
-                + sorted(page_dir.rglob("*.mxl"), key=lambda path: path.stat().st_mtime)
-                + sorted(
-                    (
-                        path for path in page_dir.rglob("*.xml")
-                        if not path.name.lower().startswith("container")
-                    ),
-                    key=lambda path: path.stat().st_mtime,
-                )
+            candidates = sorted(
+                (
+                    path for path in page_dir.rglob("*")
+                    if path.is_file()
+                    and path.suffix.lower() in {".musicxml", ".mxl", ".xml"}
+                    and path.name.lower() != "container.xml"
+                ),
+                key=lambda path: path.stat().st_mtime,
             )
             if not candidates:
                 raise OMREngineError(

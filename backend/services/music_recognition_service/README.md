@@ -11,7 +11,8 @@ and persistent generated MusicXML results.
 - PostgreSQL stores tasks, results, and attempts.
 - Audiveris performs Optical Music Recognition.
 - OpenCV and Pillow preprocess JPG, JPEG, PNG, and PDF inputs.
-- Music21 validates generated MusicXML.
+- Music21 validates generated MusicXML and persists notation/page-count diagnostics
+  with each recognition result.
 - The Music Project Service remains the owner of original files and project
   ownership. The recognition service retrieves originals only through its
   authenticated internal API.
@@ -75,5 +76,7 @@ curl -H "Authorization: Bearer $TOKEN" \
   complexity.
 - Audiveris primarily targets printed music; handwritten recognition is not
   guaranteed.
-- PDF processing is limited to the configured page count.
+- PDFs above the configured page count are rejected rather than silently truncated.
+- Diagnostics report notation counts and validation results, not note-level confidence
+  or source-image coordinates.
 - No public storage paths are returned by APIs.

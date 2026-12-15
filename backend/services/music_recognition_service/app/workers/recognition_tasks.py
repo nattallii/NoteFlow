@@ -56,11 +56,17 @@ async def process_task(task_id: str) -> None:
         temp = TemporaryDirectory(prefix="noteflow-omr-")
         preprocess_temp = None
         try:
-            data, metadata = await MusicProjectClient().download_file(
-                task.project_id,
-                task.file_id,
-                task.user_id,
-            )
+            if task.guest_session_id:
+                data, metadata = await MusicProjectClient().download_guest_file(
+                    task.guest_session_id,
+                    task.file_id,
+                )
+            else:
+                data, metadata = await MusicProjectClient().download_file(
+                    task.project_id,
+                    task.file_id,
+                    task.user_id,
+                )
             logger.info(json.dumps({
                 "event": "recognition_source_downloaded",
                 "recognition_task_id": str(task.id),
@@ -124,6 +130,7 @@ async def process_task(task_id: str) -> None:
                 page_count=len(pages),
                 engine_name=engine_info["engine_name"],
                 engine_version=engine_info["engine_version"],
+                diagnostics={**summary, "page_count": len(pages)},
             )
             db.add(result)
             await db.flush()

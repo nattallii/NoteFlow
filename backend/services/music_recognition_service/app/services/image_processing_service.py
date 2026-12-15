@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import cv2
-from pdf2image import convert_from_bytes
+from pdf2image import convert_from_bytes, pdfinfo_from_bytes
 
 from app.core.config import settings
 
@@ -28,16 +28,26 @@ class ImageProcessingService:
 
         try:
             if extension == ".pdf":
+                try:
+                    pdf_info = pdfinfo_from_bytes(data)
+                    page_count = int(pdf_info.get("Pages", 0))
+                except Exception as exc:
+                    raise ImageProcessingError("PDF is corrupted or could not be read") from exc
+                if page_count < 1:
+                    raise ImageProcessingError("PDF contains no readable pages")
+                if page_count > settings.MAX_PDF_PAGE_COUNT:
+                    raise ImageProcessingError(
+                        f"PDF contains {page_count} pages; the limit is "
+                        f"{settings.MAX_PDF_PAGE_COUNT}"
+                    )
                 pages = convert_from_bytes(
                     data,
                     dpi=300,
                     fmt="png",
-                    first_page=1,
-                    last_page=settings.MAX_PDF_PAGE_COUNT,
                     thread_count=1,
                 )
-                if not pages:
-                    raise ImageProcessingError("PDF contains no readable pages")
+                if len(pages) != page_count:
+                    raise ImageProcessingError("PDF page conversion returned an incomplete result")
                 images = []
                 for index, page in enumerate(pages, start=1):
                     path = temp_path / f"page-{index:04d}.png"

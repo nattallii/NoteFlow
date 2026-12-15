@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import VexFlow from 'vexflow'
 
-import { prepareNotation, splitGap } from './scoreNotation.js'
+import {
+  prepareNotation,
+  splitGap,
+  toVexKeySignature,
+  toVexNoteKey,
+} from './scoreNotation.js'
 
 const notation = {
   score_id: 'score-1',
@@ -62,7 +68,8 @@ test('maps recognized notes, chords, rests, IDs, and clef to VexFlow input', () 
 
   assert.equal(prepared.noteCount, 2)
   assert.equal(prepared.parts[0].measures[0].clef, 'treble')
-  assert.deepEqual(elements[0].keys, ['f#/4'])
+  assert.deepEqual(elements[0].keys, ['f/4'])
+  assert.deepEqual(elements[0].accidentals, ['#'])
   assert.deepEqual(elements[1].keys, ['c/4', 'e/4', 'g/4'])
   assert.equal(elements[2].duration, 'hr')
   assert.deepEqual(elements.map((element) => element.id), [
@@ -121,4 +128,38 @@ test('preserves staff and voice identifiers in prepared notation', () => {
     prepared.parts[0].measures[0].elements.map((element) => element.voiceId),
     ['2', '2', '2'],
   )
+})
+
+test('maps written key signatures to valid VexFlow names', () => {
+  assert.equal(toVexKeySignature('C'), 'C')
+  assert.equal(toVexKeySignature('Bb'), 'Bb')
+  assert.equal(toVexKeySignature('B-'), 'Bb')
+  assert.equal(toVexKeySignature('F#'), 'F#')
+  assert.equal(toVexKeySignature('Db major'), 'Db')
+  assert.equal(toVexKeySignature('unsupported'), 'C')
+})
+
+test('converts pitch spelling into valid VexFlow keys and separate accidentals', () => {
+  assert.deepEqual(toVexNoteKey('B-4'), { key: 'b/4', accidental: 'b' })
+  assert.deepEqual(toVexNoteKey('F#', 5), { key: 'f/5', accidental: '#' })
+  assert.deepEqual(toVexNoteKey('C', 4, 'natural'), { key: 'c/4', accidental: 'n' })
+  assert.deepEqual(toVexNoteKey('D', 3, 'double-flat'), { key: 'd/3', accidental: 'bb' })
+  assert.deepEqual(toVexNoteKey('F sharp 5'), { key: 'f/5', accidental: '#' })
+  assert.throws(() => toVexNoteKey('H4'), /Unsupported pitch/)
+})
+
+test('converted flat and sharp notes are accepted by VexFlow', () => {
+  const VF = VexFlow.Flow || VexFlow
+  for (const spelling of ['B-4', 'F#5']) {
+    const converted = toVexNoteKey(spelling)
+    const note = new VF.StaveNote({
+      keys: [converted.key],
+      duration: 'q',
+      clef: 'treble',
+    })
+    if (converted.accidental) {
+      note.addModifier(new VF.Accidental(converted.accidental), 0)
+    }
+    assert.deepEqual(note.getKeys(), [converted.key])
+  }
 })

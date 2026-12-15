@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_current_user_id
+from app.core.security import get_current_principal
 from app.db.session import get_db
 from app.models.export import ExportJob
 from app.models.score import ScoreVersion
@@ -23,28 +23,26 @@ router = APIRouter(tags=["exports"])
 async def create_export(
     score_id: uuid.UUID,
     payload: CreateExportRequest,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
     service = ScoreService(db)
-    score = await service.get_owned_score(score_id, user_id)
+    if principal["kind"] == "guest":
+        score = await service.get_guest_score(score_id, principal["guest_session_id"])
+    else:
+        score = await service.get_owned_score(score_id, principal["user_id"])
 
     if payload.version_id:
         version = await service.get_version(score, payload.version_id)
         musicxml = version.musicxml_content
     else:
-        if score.current_version_id is None:
-            version = (await service.get_versions(score))[0]
-        else:
-            version = await service.get_version(score, score.current_version_id)
         musicxml = score.draft_musicxml_content
-        if payload.version_id is None:
-            musicxml = version.musicxml_content
 
     job = ExportJob(
         score_id=score.id,
-        version_id=version.id,
-        user_id=user_id,
+        version_id=version.id if payload.version_id else None,
+        user_id=principal["user_id"] if principal["kind"] == "user" else None,
+        guest_session_id=principal["guest_session_id"] if principal["kind"] == "guest" else None,
         format=payload.format,
         status="processing",
     )
@@ -76,12 +74,19 @@ async def create_export(
 @router.get("/exports/{export_id}", response_model=ExportResponse)
 async def get_export(
     export_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    result = await db.execute(
-        select(ExportJob).where(ExportJob.id == export_id, ExportJob.user_id == user_id)
-    )
+    if principal["kind"] == "guest":
+        result = await db.execute(select(ExportJob).where(
+            ExportJob.id == export_id,
+            ExportJob.guest_session_id == principal["guest_session_id"],
+        ))
+    else:
+        result = await db.execute(select(ExportJob).where(
+            ExportJob.id == export_id,
+            ExportJob.user_id == principal["user_id"],
+        ))
     job = result.scalar_one_or_none()
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Export not found")
@@ -91,12 +96,19 @@ async def get_export(
 @router.get("/exports/{export_id}/download")
 async def download_export(
     export_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    result = await db.execute(
-        select(ExportJob).where(ExportJob.id == export_id, ExportJob.user_id == user_id)
-    )
+    if principal["kind"] == "guest":
+        result = await db.execute(select(ExportJob).where(
+            ExportJob.id == export_id,
+            ExportJob.guest_session_id == principal["guest_session_id"],
+        ))
+    else:
+        result = await db.execute(select(ExportJob).where(
+            ExportJob.id == export_id,
+            ExportJob.user_id == principal["user_id"],
+        ))
     job = result.scalar_one_or_none()
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Export not found")

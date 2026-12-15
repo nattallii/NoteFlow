@@ -1,4 +1,5 @@
 from copy import deepcopy
+import math
 from pathlib import Path
 from xml.etree import ElementTree
 import zipfile
@@ -47,6 +48,38 @@ def validate_musicxml(path: Path) -> dict[str, int]:
             raise MusicXMLValidationError("MusicXML contains no measures")
         if note_count + chord_count == 0:
             raise MusicXMLValidationError("MusicXML contains no recognized notes or chords")
+        measure_objects = [
+            measure
+            for part in score.parts
+            for measure in part.getElementsByClass(stream.Measure)
+        ]
+        empty_measure_count = sum(
+            not list(measure.recurse().notesAndRests)
+            for measure in measure_objects
+        )
+        pitches = [
+            element.pitch
+            for element in elements
+            if isinstance(element, Note)
+        ] + [
+            pitch_obj
+            for element in elements
+            if isinstance(element, Chord)
+            for pitch_obj in element.pitches
+        ]
+        invalid_pitch_count = sum(
+            pitch_obj.octave is None or pitch_obj.step not in "ABCDEFG"
+            for pitch_obj in pitches
+        )
+        invalid_duration_count = sum(
+            not math.isfinite(float(element.duration.quarterLength))
+            or float(element.duration.quarterLength) <= 0
+            for element in elements
+        )
+        if invalid_pitch_count:
+            raise MusicXMLValidationError("MusicXML contains notes with an invalid pitch or octave")
+        if invalid_duration_count:
+            raise MusicXMLValidationError("MusicXML contains notes or rests with an invalid duration")
         return {
             "part_count": len(score.parts),
             "measure_count": measures,
@@ -55,6 +88,9 @@ def validate_musicxml(path: Path) -> dict[str, int]:
             "rest_count": rest_count,
             "voice_count": voice_count or 1,
             "staff_count": staff_count or 1,
+            "empty_measure_count": empty_measure_count,
+            "invalid_pitch_count": invalid_pitch_count,
+            "invalid_duration_count": invalid_duration_count,
         }
     except MusicXMLValidationError:
         raise

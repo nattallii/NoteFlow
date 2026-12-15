@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import VexFlow from 'vexflow';
+import { toVexKeySignature, toVexNoteKey } from '../scoreNotation.js';
 
 const VF = VexFlow.Flow || VexFlow;
 const {
@@ -18,12 +19,7 @@ const ELEMENTS_PER_MEASURE = 3;
 function toVexDuration(element) {
   if (element.kind === 'rest') {
     const dur = Number(element.duration) || 1;
-    let base = 'q';
-    if (dur >= 4) base = 'w';
-    else if (dur >= 2) base = 'h';
-    else if (dur >= 1) base = 'q';
-    else if (dur >= 0.5) base = '8';
-    else base = '16';
+    const base = dur >= 4 ? 'w' : dur >= 2 ? 'h' : dur >= 1 ? 'q' : dur >= 0.5 ? '8' : '16';
     return `${base}r`;
   }
 
@@ -36,30 +32,24 @@ function toVexDuration(element) {
   return '16';
 }
 
-function toVexAccidental(accidental) {
-  if (!accidental) return null;
-  const low = String(accidental).trim().toLowerCase();
-  if (low === '#' || low === '♯' || low === 'sharp' || low === '+') return '#';
-  if (low === 'b' || low === '♭' || low === 'flat' || low === '-') return 'b';
-  if (low === 'n' || low === '♮' || low === 'natural') return 'n';
-  return null;
-}
-
 function getChordNotes(el, clef) {
+  const defaultOctave = clef === 'bass' ? 3 : 4;
+  const withDefaultOctave = (tone) => {
+    const octave = Number(tone.octave);
+    return toVexNoteKey(
+      tone.pitch,
+      Number.isFinite(octave) ? octave : defaultOctave,
+      tone.accidental,
+    );
+  };
   if (Array.isArray(el.notes) && el.notes.length > 0) {
-    return el.notes.map((n) => ({
-      pitch: String(n.pitch || 'C').toLowerCase(),
-      octave: Number(n.octave) || (clef === 'bass' ? 3 : 4),
-      accidental: toVexAccidental(n.accidental),
-    }));
+    return el.notes.map(withDefaultOctave);
   }
-  return [
-    {
-      pitch: String(el.pitch || 'C').toLowerCase(),
-      octave: Number(el.octave) || (clef === 'bass' ? 3 : 4),
-      accidental: toVexAccidental(el.accidental),
-    },
-  ];
+  return [withDefaultOctave({
+    pitch: el.pitch || 'C',
+    octave: el.octave,
+    accidental: el.accidental,
+  })];
 }
 
 export default function VexFlowStaff({
@@ -68,6 +58,7 @@ export default function VexFlowStaff({
   onSelectElement,
   clef = 'treble',
   timeSignature = '4/4',
+  keySignature = 'C',
 }) {
   const containerRef = useRef(null);
   const hitTargetsRef = useRef([]);
@@ -123,6 +114,12 @@ export default function VexFlowStaff({
           stave.addClef(clef || 'treble');
           if (rowIdx === 0) {
             stave.addTimeSignature(`${numBeats}/${beatValue}`);
+            try {
+              stave.addKeySignature(toVexKeySignature(keySignature));
+            } catch (err) {
+              console.error('Invalid VexFlow key signature:', keySignature, err);
+              stave.addKeySignature('C');
+            }
           }
         }
 
@@ -139,7 +136,7 @@ export default function VexFlowStaff({
             keys = [clef === 'bass' ? 'd/3' : 'b/4'];
           } else {
             toneItems = getChordNotes(el, clef);
-            keys = toneItems.map((t) => `${t.pitch}/${t.octave}`);
+            keys = toneItems.map((tone) => tone.key);
           }
 
           const staveNote = new StaveNote({
@@ -234,7 +231,7 @@ export default function VexFlowStaff({
         svgEl.appendChild(rect);
       });
     }
-  }, [elements, selectedElementId, clef, timeSignature]);
+  }, [elements, selectedElementId, clef, timeSignature, keySignature]);
 
   function handleCanvasClick(e) {
     const host = containerRef.current;

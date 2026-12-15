@@ -21,10 +21,11 @@ class ExportJob(Base):
     version_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("score_versions.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
-    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    guest_session_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     format: Mapped[str] = mapped_column(String(16), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     storage_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)

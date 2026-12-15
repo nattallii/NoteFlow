@@ -17,29 +17,82 @@ const CLEFS = {
   percussion: 'percussion',
 }
 
-const ACCIDENTALS = {
+const ACCIDENTAL_ALIASES = {
+  '#': '#',
+  '♯': '#',
   sharp: '#',
+  '+': '#',
+  b: 'b',
+  '♭': 'b',
   flat: 'b',
-  natural: 'n',
+  '-': 'b',
+  '##': '##',
+  '𝄪': '##',
   'double-sharp': '##',
+  bb: 'bb',
+  '♭♭': 'bb',
   'double-flat': 'bb',
+  n: 'n',
+  '♮': 'n',
+  natural: 'n',
 }
 
-function parsePitch(value, explicitAccidental = null) {
-  const match = /^([A-Ga-g])(#|b|##|bb|-|--)?(-?\d+)?$/.exec(value ?? '')
+export function toVexKeySignature(keySignature) {
+  const raw = String(keySignature || 'C').trim()
+  if (!raw) return 'C'
+  const compact = raw.replace(/\s+/g, '').replace(/major|minor/gi, '').toUpperCase()
+  const aliases = {
+    'BB': 'Bb',
+    'EB': 'Eb',
+    'AB': 'Ab',
+    'DB': 'Db',
+    'GB': 'Gb',
+    'CB': 'Cb',
+    'B-': 'Bb',
+    'E-': 'Eb',
+    'A-': 'Ab',
+    'D-': 'Db',
+    'G-': 'Gb',
+    'C-': 'Cb',
+  }
+  let normalized = aliases[compact] || compact
+  normalized = normalized
+    .replace(/([A-G])-$/, '$1b')
+    .replace(/SHARP/gi, '#')
+    .replace(/FLAT/gi, 'b')
+  const valid = new Set([
+    'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#',
+    'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb',
+  ])
+  return valid.has(normalized) ? normalized : 'C'
+}
+
+export function toVexNoteKey(value, fallbackOctave, explicitAccidental = null) {
+  const normalizedValue = String(value ?? '')
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/([A-Ga-g])sharp(-?\d+)?$/i, '$1#$2')
+    .replace(/([A-Ga-g])flat(-?\d+)?$/i, '$1b$2')
+  const match = /^([A-Ga-g])(##|bb|#|b|--|-)?(-?\d+)?$/.exec(normalizedValue)
   if (!match) {
     throw new Error(`Unsupported pitch in recognized score: ${value || '(empty)'}`)
   }
 
-  const accidental = (match[2] ?? '').replaceAll('-', 'b')
-  const octave = match[3]
-  if (octave === undefined) {
+  const embeddedAccidental = (match[2] ?? '').replaceAll('-', 'b')
+  const octave = match[3] ?? fallbackOctave
+  if (octave === undefined || octave === null || !Number.isInteger(Number(octave))) {
     throw new Error(`Recognized pitch is missing an octave: ${value}`)
   }
-
+  const accidentalValue = embeddedAccidental || explicitAccidental
+  const accidental = accidentalValue
+    ? ACCIDENTAL_ALIASES[String(accidentalValue).toLowerCase()]
+    : null
+  if (accidentalValue && !accidental) {
+    throw new Error(`Unsupported accidental in recognized score: ${accidentalValue}`)
+  }
   return {
-    key: `${match[1].toLowerCase()}${accidental}/${octave}`,
-    accidental: accidental || ACCIDENTALS[explicitAccidental] || null,
+    key: `${match[1].toLowerCase()}/${Number(octave)}`,
+    accidental,
   }
 }
 
@@ -61,6 +114,7 @@ function parseElement(element) {
       quarterLength: element.duration,
       voiceId: element.voice_id ?? 'default',
       staff: element.staff ?? 1,
+      toneIds: Array.isArray(element.tone_ids) ? [...element.tone_ids] : [],
     }
   }
 
@@ -69,10 +123,11 @@ function parseElement(element) {
   }
   const pitches = element.kind === 'chord'
     ? (element.pitch ?? '').split('.').map((pitch, index) => (
-      parsePitch(pitch, element.pitch_accidentals?.[index])
+      toVexNoteKey(pitch, undefined, element.pitch_accidentals?.[index])
     ))
-    : [parsePitch(
+    : [toVexNoteKey(
       `${element.pitch}${element.octave}`,
+      undefined,
       element.pitch_accidentals?.[0] ?? element.accidental,
     )]
 
@@ -87,6 +142,7 @@ function parseElement(element) {
     quarterLength: element.duration,
     voiceId: element.voice_id ?? 'default',
     staff: element.staff ?? 1,
+    toneIds: Array.isArray(element.tone_ids) ? [...element.tone_ids] : [],
   }
 }
 

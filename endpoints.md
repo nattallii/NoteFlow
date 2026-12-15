@@ -358,7 +358,11 @@ processing_duration: number|null, created_at: datetime, updated_at: datetime}`.
 Result metadata schema:
 `{id: UUID, recognition_task_id: UUID, original_filename: string,
 result_filename: string, file_size: integer, page_count: integer,
-engine_name: string, engine_version: string, created_at: datetime}`.
+engine_name: string, engine_version: string, diagnostics: {part_count: integer,
+measure_count: integer, note_count: integer, chord_count: integer,
+rest_count: integer, voice_count: integer, staff_count: integer,
+empty_measure_count: integer, invalid_pitch_count: integer,
+invalid_duration_count: integer, page_count: integer}, created_at: datetime}`.
 
 #### `POST /api/v1/recognition`
 
@@ -395,7 +399,7 @@ engine_name: string, engine_version: string, created_at: datetime}`.
 - **Auth / parameters:** access JWT; `recognition_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `{"task_status":"completed","result":RecognitionResultOut}`.
-- **Example response:** `{"task_status":"completed","result":{"id":"b4cb33bc-bdd1-4f4a-a9da-d30f9d1c918a","recognition_task_id":"0e4b7991-4787-48f0-ac78-6be55e820071","original_filename":"score.pdf","result_filename":"score-a9c8.musicxml","file_size":9210,"page_count":3,"engine_name":"Audiveris","engine_version":"<installed-version>","created_at":"2026-01-02T03:04:05Z"}}`.
+- **Example response:** `{"task_status":"completed","result":{"id":"b4cb33bc-bdd1-4f4a-a9da-d30f9d1c918a","recognition_task_id":"0e4b7991-4787-48f0-ac78-6be55e820071","original_filename":"score.pdf","result_filename":"score-a9c8.musicxml","file_size":9210,"page_count":3,"engine_name":"Audiveris","engine_version":"<installed-version>","diagnostics":{"part_count":1,"measure_count":12,"note_count":48,"chord_count":0,"rest_count":12,"voice_count":1,"staff_count":1,"empty_measure_count":0,"invalid_pitch_count":0,"invalid_duration_count":0,"page_count":3},"created_at":"2026-01-02T03:04:05Z"}}`.
 - **Errors:** `202 {"detail":"Recognition is not complete"}` for pending/processing; `422` failed task; `404` task or completed result missing; `401`; `422` malformed UUID.
 
 #### `GET /api/v1/recognition/{recognition_id}/download`
@@ -597,10 +601,10 @@ draft mutations increment it. A mismatch returns `409`.
 
 - **Purpose / frontend:** synchronously export the selected score version as MusicXML, MIDI, or PDF.
 - **Auth / parameters:** access JWT; `score_id: UUID`.
-- **Headers / body:** JSON `format: "musicxml"|"midi"|"pdf"`; optional `version_id: UUID|null`. Omit version ID to export the current saved version (not unsaved draft content).
+- **Headers / body:** JSON `format: "musicxml"|"midi"|"pdf"`; optional `version_id: UUID|null`. Omit version ID to export the latest draft. Supply a version ID to export that saved version.
 - **Example request body:** `{"format":"musicxml"}`.
 - **Success:** `200`, `ExportResponse`; generation is performed before the response, normally returning `status:"completed"`.
-- **Example response:** `{"id":"1448cafd-f21f-45be-9c2a-a28652ad4bb8","score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","version_id":"675b32f3-fc68-4f1d-9e55-b5e82ecf51d3","format":"musicxml","status":"completed","error_message":null,"created_at":"2026-01-02T03:04:05Z","completed_at":"2026-01-02T03:04:06Z"}`.
+- **Example response:** `{"id":"1448cafd-f21f-45be-9c2a-a28652ad4bb8","score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","version_id":null,"format":"musicxml","status":"completed","error_message":null,"created_at":"2026-01-02T03:04:05Z","completed_at":"2026-01-02T03:04:06Z"}` when no version ID is supplied.
 - **Errors:** `401`; `403`; `404` score/version missing; `422` unsupported format, invalid MusicXML, conversion/storage failure, invalid body or UUID.
 
 #### `GET /api/v1/exports/{export_id}`
@@ -696,8 +700,8 @@ Project Service's `RecognitionRequest` record.
    revision.
 4. Export with `POST /api/v1/scores/{score_id}/exports` and
    `{"format":"musicxml"|"midi"|"pdf","version_id":"<optional UUID>"}`.
-   Generation is synchronous. Omitting `version_id` exports the current
-   saved version, not necessarily the latest unsaved draft.
+   Generation is synchronous. Omitting `version_id` exports the latest draft;
+   supply a version ID to export that saved version.
 5. Download through `GET /api/v1/exports/{export_id}/download` and save the
    response bytes in the browser.
 

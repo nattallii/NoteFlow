@@ -49,6 +49,9 @@ def test_validate_musicxml_counts_actual_notation(tmp_path):
         "rest_count": 1,
         "voice_count": 1,
         "staff_count": 1,
+        "empty_measure_count": 0,
+        "invalid_pitch_count": 0,
+        "invalid_duration_count": 0,
     }
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import get_current_user_id, verify_internal_api_key
+from app.core.security import get_current_user_id, verify_internal_api_key, get_current_principal
 from app.db.session import get_db
 from app.schemas.recognition import (
     CreateRecognitionRequest,
@@ -25,10 +25,15 @@ logger = logging.getLogger(__name__)
 @router.post("", response_model=RecognitionTaskOut, status_code=status.HTTP_201_CREATED)
 async def create_recognition(
     payload: CreateRecognitionRequest,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    task = await RecognitionService(db).create(payload.project_id, payload.file_id, user_id)
+    if principal["kind"] == "guest":
+        task = await RecognitionService(db).create_guest(payload.file_id, principal["guest_session_id"])
+    else:
+        if payload.project_id is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "project_id is required")
+        task = await RecognitionService(db).create(payload.project_id, payload.file_id, principal["user_id"])
     process_recognition_task.delay(str(task.id))
     return task
 
@@ -47,19 +52,27 @@ async def create_recognition_internal(
 @router.get("/{recognition_id}", response_model=RecognitionTaskOut)
 async def get_recognition(
     recognition_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    return await RecognitionService(db).get(recognition_id, user_id)
+    service = RecognitionService(db)
+    if principal["kind"] == "guest":
+        return await service.get_guest(recognition_id, principal["guest_session_id"])
+    return await service.get(recognition_id, principal["user_id"])
 
 
 @router.get("/{recognition_id}/result", response_model=RecognitionResultResponse)
 async def get_recognition_result(
     recognition_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    task = await RecognitionService(db).get(recognition_id, user_id)
+    service = RecognitionService(db)
+    task = (
+        await service.get_guest(recognition_id, principal["guest_session_id"])
+        if principal["kind"] == "guest"
+        else await service.get(recognition_id, principal["user_id"])
+    )
     if task.status != "completed":
         if task.status in {"pending", "processing"}:
             raise HTTPException(status.HTTP_202_ACCEPTED, "Recognition is not complete")
@@ -80,10 +93,15 @@ async def get_recognition_result(
 @router.get("/{recognition_id}/download")
 async def download_recognition(
     recognition_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    task = await RecognitionService(db).get(recognition_id, user_id)
+    service = RecognitionService(db)
+    task = (
+        await service.get_guest(recognition_id, principal["guest_session_id"])
+        if principal["kind"] == "guest"
+        else await service.get(recognition_id, principal["user_id"])
+    )
     if task.status != "completed" or task.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Recognition result is not available")
     path = Path(task.result.musicxml_storage_path)

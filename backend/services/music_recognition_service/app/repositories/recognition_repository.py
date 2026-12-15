@@ -34,6 +34,15 @@ class RecognitionRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_guest_owned(self, task_id: uuid.UUID, guest_session_id: str) -> RecognitionTask | None:
+        result = await self.db.execute(
+            select(RecognitionTask).options(selectinload(RecognitionTask.result)).where(
+                RecognitionTask.id == task_id,
+                RecognitionTask.guest_session_id == guest_session_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def active_for_file(self, file_id: uuid.UUID) -> RecognitionTask | None:
         result = await self.db.execute(
             select(RecognitionTask).where(
