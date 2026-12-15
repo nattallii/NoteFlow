@@ -1,4 +1,5 @@
 import hmac
+import logging
 import uuid
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.services.storage_service import StorageService
 from app.workers.recognition_tasks import process_recognition_task
 
 router = APIRouter(prefix="/recognition", tags=["recognition"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("", response_model=RecognitionTaskOut, status_code=status.HTTP_201_CREATED)
@@ -64,6 +66,14 @@ async def get_recognition_result(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, task.error_message or "Recognition failed")
     if task.result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recognition result not found")
+    result_path = Path(task.result.musicxml_storage_path)
+    if not result_path.is_file() or result_path.stat().st_size != task.result.file_size:
+        logger.error(
+            "Recognition task %s has missing or incomplete MusicXML result %s",
+            task.id,
+            task.result.id,
+        )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Persisted MusicXML result is unavailable")
     return RecognitionResultResponse(task_status=task.status, result=task.result)
 
 
@@ -77,7 +87,12 @@ async def download_recognition(
     if task.status != "completed" or task.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Recognition result is not available")
     path = Path(task.result.musicxml_storage_path)
-    if not path.is_file():
+    if not path.is_file() or path.stat().st_size != task.result.file_size:
+        logger.error(
+            "Recognition task %s has missing or incomplete MusicXML result %s",
+            task.id,
+            task.result.id,
+        )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "MusicXML result not found")
     return Response(
         content=path.read_bytes(),

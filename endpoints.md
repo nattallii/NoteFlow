@@ -51,7 +51,7 @@ references those files. Do not copy secret values into a frontend bundle.
 | Service | Settings read by the application |
 |---|---|
 | Auth | `DATABASE_URL`, `JWT_SECRET`, `JWT_ALG`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAY`, `INTERNAL_API_KEY` |
-| Music Project | `DATABASE_URL`, `JWT_SECRET`, `JWT_ALG`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`, `MINIO_SECURE`, `MAX_UPLOAD_SIZE_BYTES`, `MAX_PDF_PAGE_COUNT`, `RECOGNITION_SERVICE_URL`, `INTERNAL_API_KEY` |
+| Music Project | `DATABASE_URL`, `JWT_SECRET`, `JWT_ALG`, `SEAWEEDFS_ENDPOINT`, `SEAWEEDFS_ACCESS_KEY`, `SEAWEEDFS_SECRET_KEY`, `SEAWEEDFS_BUCKET`, `SEAWEEDFS_SECURE`, `MAX_UPLOAD_SIZE_BYTES`, `MAX_PDF_PAGE_COUNT`, `RECOGNITION_SERVICE_URL`, `INTERNAL_API_KEY` |
 | Recognition | `DATABASE_URL`, `JWT_SECRET`, `JWT_ALG`, `INTERNAL_API_KEY`, `MUSIC_PROJECT_SERVICE_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `RESULT_STORAGE_DIR`, `TEMP_STORAGE_DIR`, `AUDIVERIS_BIN`, `OMR_TIMEOUT_SECONDS`, `MAX_INPUT_SIZE_BYTES`, `MAX_PDF_PAGE_COUNT` |
 | Editor & Export | `DATABASE_URL`, `JWT_SECRET`, `JWT_ALG`, `MUSIC_RECOGNITION_SERVICE_URL`, `INTERNAL_API_KEY`, `RECOGNITION_REQUEST_TIMEOUT_SECONDS`, `STORAGE_DIR`, `EXPORT_STORAGE_DIR`, `MUSESCORE_BIN` |
 
@@ -336,17 +336,17 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 - **Auth / parameters:** access JWT; `file_id: UUID`.
 - **Example request body:** none.
 - **Success:** `201`, project `RecognitionRequestOut`.
-- **Example response when dispatch succeeds:** `{"id":"49f3ce00-a35e-45c5-918e-d68d9f072557","file_id":"25cab133-2588-4423-9e80-fd9c73668791","status":"uploaded","recognition_service_task_id":"0e4b7991-4787-48f0-ac78-6be55e820071","error_message":null,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}`.
-- **Errors:** `401`; `404` file missing/not owned; `409` active request already exists; `422` malformed UUID. If the internal key is unset or Recognition dispatch fails, the project request is still created with `status:"pending"` and `recognition_service_task_id:null`; the endpoint does not expose a dispatch error or a retry operation.
+- **Example response:** `{"id":"49f3ce00-a35e-45c5-918e-d68d9f072557","file_id":"25cab133-2588-4423-9e80-fd9c73668791","status":"pending","recognition_service_task_id":"0e4b7991-4787-48f0-ac78-6be55e820071","error_message":null,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}`.
+- **Errors:** `401`; `404` file missing/not owned; `409` active request already exists; `422` malformed UUID; `503` Recognition dispatch is unavailable or not configured. A successful response includes the downstream Recognition task ID.
 
 #### `GET /api/v1/recognition/{request_id}`
 
-- **Purpose / frontend:** read the project-side request record (not the Recognition task itself).
+- **Purpose / frontend:** read the project-side request and synchronize its status with the linked Recognition task.
 - **Auth / parameters:** access JWT; `request_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, project `RecognitionRequestOut`.
 - **Example response:** same shape as the create response.
-- **Errors:** `401`; `404` request missing/not owned; `422` malformed UUID. This record is not synchronized to the worker's later task status; poll the Recognition Service task ID instead when one was returned.
+- **Errors:** `401`; `404` request missing/not owned; `422` malformed UUID; `502`/`503` if downstream status retrieval fails. Use `recognition_service_task_id` (not the project request ID) for result retrieval and score import.
 
 ### 5.3 Music Recognition Service
 
@@ -472,7 +472,7 @@ draft mutations increment it. A mismatch returns `409`.
 
 #### `GET /api/v1/scores/{score_id}/content`
 
-- **Purpose / frontend:** retrieve the current MusicXML draft and revision for OSMD rendering or editing-state hydration.
+- **Purpose / frontend:** retrieve the current MusicXML draft and revision for source-preserving workflows and consistency checks.
 - **Auth / parameters:** access JWT; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ScoreContentResponse`.
@@ -484,8 +484,8 @@ draft mutations increment it. A mismatch returns `409`.
 - **Purpose / frontend:** retrieve the current score as structured editable notation JSON.
 - **Auth / parameters:** access JWT; `score_id: UUID`.
 - **Example request body:** none.
-- **Success:** `200`, `NotationResponse` containing score metadata, parts, instruments, measures, key/time signatures, clefs, and stable note/rest/chord element IDs.
-- **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","title":"My composition","composer":"Composer","tempo":120.0,"key_signature":"G","time_signature":"4/4","revision":1,"parts":[{"id":"P1","name":"Piano","instrument":"Piano","staves":[],"measures":[{"number":1,"clef":"G","key_signature":"G","time_signature":"4/4","elements":[{"id":"P1-m1-note-1","kind":"note","pitch":"C","octave":4,"accidental":null,"duration":1.0,"type":"quarter","dotted":false,"measure_number":1,"part_id":"P1","voice_id":null}]}]}]}`.
+- **Success:** `200`, `NotationResponse` containing score metadata, parts, instruments, measures, key/time signatures, clefs, stable note/rest/chord element IDs, per-pitch accidentals, and measure-relative rhythmic offsets.
+- **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","title":"My composition","composer":"Composer","tempo":120.0,"key_signature":"G","time_signature":"4/4","revision":1,"parts":[{"id":"P1","name":"Piano","instrument":"Piano","staves":[],"measures":[{"number":1,"clef":"G","key_signature":"G","time_signature":"4/4","elements":[{"id":"P1-m1-note-1","kind":"note","pitch":"C","octave":4,"accidental":null,"pitch_accidentals":[null],"duration":1.0,"type":"quarter","dotted":false,"offset":0.0,"measure_number":1,"part_id":"P1","voice_id":null}]}]}]}`.
 - **Errors:** `401`; `403`; `404`; `422` malformed UUID or invalid draft MusicXML.
 
 #### `DELETE /api/v1/scores/{score_id}`
@@ -707,15 +707,15 @@ Project Service's `RecognitionRequest` record.
 |---|---|
 | Register/login | Implemented; no token refresh route |
 | Create project, upload image/PDF | Implemented |
-| Start OMR, poll task and retrieve MusicXML | Implemented across Project and Recognition services; project-side request status is not synchronized |
+| Start OMR, poll task and retrieve MusicXML | Implemented across Project and Recognition services; Project status follows its linked Recognition task |
 | Import MusicXML into Editor | Implemented by Recognition task ID |
-| Display with OSMD | Frontend integration only; not a backend route |
+| Display recognized score with VexFlow | Implemented using the Editor's structured notation endpoint |
 | Edit note pitch/octave/accidental/duration | Implemented through note patch |
 | Add/remove notes and rests; change rest duration | Implemented |
 | Save/list/restore snapshots | Implemented; restoring requires content reload |
 | Export and download MusicXML/MIDI/PDF | Implemented; export creation is synchronous |
 | Direct user profile management, refresh/logout, live task events | Not implemented |
-| Structured score-element listing API for editor UI | Schema exists but no endpoint exposes it; only MusicXML content is served |
+| Structured score-element listing API for editor UI | Implemented at `GET /api/v1/scores/{score_id}/notation` |
 
 ## 7. Frontend integration guide
 
@@ -1172,24 +1172,15 @@ sequenceDiagram
 
 1. **Token refresh is absent.** Auth issues refresh JWTs but exposes no exchange
    endpoint, and the protected APIs require access token type.
-2. **Project recognition state is not synchronized.** Project request status
-   can remain `uploaded` or `pending`; no worker callback or polling
-   synchronization updates it. Poll Recognition using the separate task ID.
-3. **Project recognition dispatch failure is opaque.** The Project adapter
-   catches downstream failures and creates a pending record with no task ID;
-   there is no Project retry/re-dispatch endpoint.
-4. **No recognition task status event stream exists.** Frontend must poll; the
-   project record is not a substitute.
-5. **Editor versions expose metadata only.** `GET .../versions/{version_id}`
+2. **No recognition task status event stream exists.** Frontend must poll the
+   project-side request, which synchronizes its status from Recognition.
+3. **Editor versions expose metadata only.** `GET .../versions/{version_id}`
    does not expose the version MusicXML. Restoring is supported, but previewing
    a previous version before restore is not.
-6. **No structured score-elements route exists.** `ScoreContentStructure` and
-   element response schemas are not attached to a route; the supported content
-   interface is raw MusicXML plus mutations.
-7. **No frontend-independent editor model is exposed.** Stable note/rest
-   element IDs and measure/part details need to be parsed from MusicXML and
-   kept aligned with server mutations.
-8. **Export is synchronous, not a true background job.** The route creates
+4. **`ScoreContentStructure` is not used by a route.** The supported structured
+   notation response is `NotationResponse`; raw MusicXML remains available from
+   the content endpoint.
+5. **Export is synchronous, not a true background job.** The route creates
    and completes an export before responding under normal operation. UI should
    not assume an asynchronous job lifecycle.
 9. **Default export selects a saved version.** It does not automatically export

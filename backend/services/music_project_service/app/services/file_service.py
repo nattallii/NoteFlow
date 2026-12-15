@@ -1,3 +1,5 @@
+import json
+import logging
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
@@ -8,6 +10,8 @@ from app.models.uploaded_file import UploadedFile
 from app.repositories.file_repository import FileRepository
 from app.services.file_validation_service import build_storage_filename, validate_upload
 from app.services.storage_service import StorageService
+
+logger = logging.getLogger(__name__)
 
 
 class FileService:
@@ -24,7 +28,7 @@ class FileService:
         object_name = storage_path.removeprefix("sheet-music/")
         self.storage.upload(object_name, data, mime_type)
         try:
-            return await self.repo.add(UploadedFile(
+            uploaded = await self.repo.add(UploadedFile(
                 project_id=project.id,
                 original_filename=(upload.filename or "unnamed")[:255],
                 storage_filename=storage_filename,
@@ -34,6 +38,14 @@ class FileService:
                 file_size=len(data),
                 page_count=page_count,
             ))
+            logger.info(json.dumps({
+                "event": "sheet_music_uploaded",
+                "file_id": str(uploaded.id),
+                "project_id": str(project.id),
+                "file_size": uploaded.file_size,
+                "page_count": uploaded.page_count,
+            }))
+            return uploaded
         except Exception:
             self.storage.delete(object_name)
             raise

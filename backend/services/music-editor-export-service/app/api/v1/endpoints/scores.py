@@ -1,4 +1,6 @@
 import uuid
+import json
+import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +23,7 @@ from app.services.recognition_client import RecognitionClient, RecognitionClient
 from app.services.score_service import ScoreService
 
 router = APIRouter(prefix="/scores", tags=["scores"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/import", response_model=ScoreResponse, status_code=status.HTTP_201_CREATED)
@@ -34,13 +37,21 @@ async def import_score(
         musicxml, project_id, recognition_result_id = await RecognitionClient(
             authorization
         ).get_completed_result(str(payload.recognition_id))
-        return await ScoreService(db).create_score(
+        score = await ScoreService(db).create_score(
             user_id=user_id,
             project_id=uuid.UUID(project_id),
             recognition_result_id=uuid.UUID(recognition_result_id),
             musicxml=musicxml,
             title=f"Recognized score {payload.recognition_id}",
         )
+        logger.info(json.dumps({
+            "event": "recognition_score_imported",
+            "recognition_task_id": str(payload.recognition_id),
+            "recognition_result_id": recognition_result_id,
+            "score_id": str(score.id),
+            "score_revision": score.draft_revision,
+        }))
+        return score
     except MusicXMLValidationError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     except RecognitionClientError as exc:

@@ -39,15 +39,15 @@ uv run pytest
 | `DATABASE_URL` | Async PostgreSQL URL |
 | `JWT_SECRET` | Shared HS256 signing secret from Auth Service |
 | `JWT_ALG` | JWT algorithm, normally `HS256` |
-| `MINIO_ENDPOINT` | S3-compatible storage host and port |
-| `MINIO_ACCESS_KEY` | S3 access key |
-| `MINIO_SECRET_KEY` | S3 secret key |
-| `MINIO_BUCKET` | Private original-file bucket |
-| `MINIO_SECURE` | Use HTTPS for object storage |
+| `SEAWEEDFS_ENDPOINT` | S3-compatible storage host and port |
+| `SEAWEEDFS_ACCESS_KEY` | S3 access key |
+| `SEAWEEDFS_SECRET_KEY` | S3 secret key |
+| `SEAWEEDFS_BUCKET` | Private original-file bucket |
+| `SEAWEEDFS_SECURE` | Use HTTPS for object storage |
 | `MAX_UPLOAD_SIZE_BYTES` | Maximum upload size |
 | `MAX_PDF_PAGE_COUNT` | Maximum accepted PDF page count |
 
-Set `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the service `.env` file to
+Set `SEAWEEDFS_ACCESS_KEY` and `SEAWEEDFS_SECRET_KEY` in the service `.env` file to
 matching values for the SeaweedFS container. SeaweedFS is available at
 `seaweedfs:8333` on the Compose network.
 
@@ -81,6 +81,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ## Recognition integration
 
-Recognition requests are created with `pending` status. The service includes an
-explicit adapter interface, but no recognition dispatch implementation is
-configured; it does not claim to perform OMR or produce recognition results.
+Recognition requests are dispatched to the Music Recognition Service using the
+internal API key. `GET /api/v1/recognition/{request_id}` synchronizes the
+project-side status with the linked Recognition task; use its
+`recognition_service_task_id` when importing the completed result into the
+Editor & Export Service. If dispatch is unavailable, the request fails
+explicitly rather than remaining pending without a task.

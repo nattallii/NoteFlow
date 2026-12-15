@@ -1,27 +1,63 @@
+from copy import deepcopy
 from pathlib import Path
 from xml.etree import ElementTree
 import zipfile
 
 from music21 import converter
 from music21 import stream
+from music21.chord import Chord
+from music21.note import Note, Rest
 
 
 class MusicXMLValidationError(Exception):
     pass
 
 
-def validate_musicxml(path: Path) -> tuple[bool, str | None]:
+def validate_musicxml(path: Path) -> dict[str, int]:
     if not path.is_file() or path.stat().st_size == 0:
         raise MusicXMLValidationError("OMR did not produce a MusicXML file")
     try:
-        ElementTree.parse(path)
+        root = ElementTree.parse(path).getroot()
+        root_name = root.tag.rsplit("}", 1)[-1]
+        if root_name not in {"score-partwise", "score-timewise"}:
+            raise MusicXMLValidationError("Output is not a valid MusicXML root")
+
         score = converter.parse(str(path), format="musicxml")
         if len(score.parts) == 0:
             raise MusicXMLValidationError("MusicXML contains no score parts")
-        root = ElementTree.parse(path).getroot()
-        if root.tag not in {"score-partwise", "score-timewise"}:
-            raise MusicXMLValidationError("Output is not a valid MusicXML root")
-        return True, None
+        measures = sum(
+            len(part.getElementsByClass(stream.Measure))
+            for part in score.parts
+        )
+        elements = list(score.recurse().notesAndRests)
+        note_count = sum(isinstance(element, Note) for element in elements)
+        chord_count = sum(isinstance(element, Chord) for element in elements)
+        rest_count = sum(isinstance(element, Rest) for element in elements)
+        voice_count = len({
+            str(voice.id)
+            for voice in score.recurse().getElementsByClass(stream.Voice)
+            if getattr(voice, "id", None) is not None
+        })
+        staff_count = len({
+            int(element.staffNumber)
+            for element in score.recurse().notesAndRests
+            if getattr(element, "staffNumber", None) is not None
+        })
+        if measures == 0:
+            raise MusicXMLValidationError("MusicXML contains no measures")
+        if note_count + chord_count == 0:
+            raise MusicXMLValidationError("MusicXML contains no recognized notes or chords")
+        return {
+            "part_count": len(score.parts),
+            "measure_count": measures,
+            "note_count": note_count,
+            "chord_count": chord_count,
+            "rest_count": rest_count,
+            "voice_count": voice_count or 1,
+            "staff_count": staff_count or 1,
+        }
+    except MusicXMLValidationError:
+        raise
     except Exception as exc:
         raise MusicXMLValidationError("Generated MusicXML could not be validated") from exc
 
@@ -31,31 +67,71 @@ def merge_musicxml(parts: list[Path], output: Path) -> None:
     for index, part in enumerate(parts):
         if zipfile.is_zipfile(part):
             with zipfile.ZipFile(part) as archive:
-                xml_members = [
-                    name for name in archive.namelist()
-                    if name.lower().endswith(".xml") and "container.xml" not in name.lower()
-                ]
-                if not xml_members:
+                members = archive.namelist()
+                musicxml_member = None
+                if "META-INF/container.xml" in members:
+                    container = ElementTree.fromstring(
+                        archive.read("META-INF/container.xml")
+                    )
+                    rootfile = next(
+                        (
+                            element
+                            for element in container.iter()
+                            if element.tag.rsplit("}", 1)[-1] == "rootfile"
+                        ),
+                        None,
+                    )
+                    if rootfile is not None:
+                        candidate = rootfile.attrib.get("full-path")
+                        if candidate in members:
+                            musicxml_member = candidate
+                if musicxml_member is None:
+                    xml_members = [
+                        name for name in members
+                        if name.lower().endswith((".xml", ".musicxml"))
+                        and "container.xml" not in name.lower()
+                    ]
+                    if len(xml_members) == 1:
+                        musicxml_member = xml_members[0]
+                if musicxml_member is None:
                     raise MusicXMLValidationError("Compressed MXL file contains no MusicXML document")
-                xml_data = archive.read(xml_members[0])
+                xml_data = archive.read(musicxml_member)
             normalized_path = output.parent / f"normalized-{index:04d}.musicxml"
             normalized_path.write_bytes(xml_data)
             normalized.append(normalized_path)
         else:
             normalized.append(part)
 
-    parts = normalized
-    if len(parts) == 1:
-        output.write_bytes(parts[0].read_bytes())
+    page_scores = [
+        converter.parse(str(path), format="musicxml")
+        for path in normalized
+    ]
+    if len(page_scores) == 1:
+        output.write_bytes(normalized[0].read_bytes())
         validate_musicxml(output)
         return
 
     combined = stream.Score()
-    for index, path in enumerate(parts):
-        page_score = converter.parse(str(path), format="musicxml")
-        if index == 0:
-            combined.metadata = page_score.metadata
-        for part in page_score.parts:
-            combined.insert(0, part)
+    combined.metadata = page_scores[0].metadata
+    expected_part_count = len(page_scores[0].parts)
+    if any(len(page_score.parts) != expected_part_count for page_score in page_scores):
+        raise MusicXMLValidationError("OMR produced inconsistent parts across pages")
+
+    for part_index, first_page_part in enumerate(page_scores[0].parts):
+        combined_part = deepcopy(first_page_part)
+        for measure in list(combined_part.getElementsByClass(stream.Measure)):
+            combined_part.remove(measure)
+
+        measure_number = 1
+        for page_score in page_scores:
+            page_part = page_score.parts[part_index]
+            for measure in page_part.getElementsByClass(stream.Measure):
+                merged_measure = deepcopy(measure)
+                merged_measure.number = measure_number
+                combined_part.append(merged_measure)
+                measure_number += 1
+
+        combined.insert(0, combined_part)
+
     combined.write("musicxml", fp=str(output))
     validate_musicxml(output)

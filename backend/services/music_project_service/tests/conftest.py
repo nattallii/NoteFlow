@@ -14,8 +14,8 @@ if str(ROOT_DIR) not in sys.path:
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "auth-test-secret-key-at-least-32-bytes")
 os.environ.setdefault("JWT_ALG", "HS256")
-os.environ.setdefault("MINIO_ACCESS_KEY", "test-access")
-os.environ.setdefault("MINIO_SECRET_KEY", "test-secret")
+os.environ.setdefault("SEAWEEDFS_ACCESS_KEY", "test-access")
+os.environ.setdefault("SEAWEEDFS_SECRET_KEY", "test-secret")
 
 from app.db.base import Base
 from app.db.session import get_db

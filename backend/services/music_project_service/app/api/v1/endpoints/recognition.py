@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user_id
@@ -23,7 +23,8 @@ async def create_recognition_request(
 @router.get("/recognition/{request_id}", response_model=RecognitionRequestOut)
 async def get_recognition_request(
     request_id: UUID,
+    authorization: str = Header(..., alias="Authorization"),
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    return await RecognitionService(db).get(request_id, user_id)
+    return await RecognitionService(db).get(request_id, user_id, authorization)

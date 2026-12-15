@@ -1,50 +1,37 @@
 # NoteFlow Frontend
 
-The NoteFlow frontend is a React application built with Vite. It provides the
-web interface for uploading sheet-music images, viewing recognized notation,
-editing digital scores, and managing saved music projects.
-
-The application is under development. Authentication integration and the
-sheet-music workspace will be added as the platform evolves.
-
-## Technology
-
-- React 19
-- Vite 8
-- JavaScript
-- CSS
+The React/Vite frontend uploads sheet-music images or PDFs, dispatches OMR
+through the Music Project and Music Recognition Services, imports the
+persisted MusicXML into the Editor & Export Service, and renders the Editor's
+structured notation response with VexFlow. It displays processing failures
+instead of substituting sample notation.
 
 ## Development
 
-Install dependencies:
+Install dependencies and run the frontend:
 
 ```bash
 npm install
-```
-
-Start the development server:
-
-```bash
 npm run dev
 ```
 
-Vite prints the local URL in the terminal, normally
-`http://localhost:5173`.
+The local API defaults are Music Project `http://localhost:8002/api/v1`,
+Music Recognition `http://localhost:8003/api/v1`, and Music Editor
+`http://localhost:8004/api/v1`. Override these with Vite environment variables
+when the services are hosted elsewhere:
 
-Create a production build:
+- `VITE_MUSIC_PROJECT_API_URL`
+- `VITE_MUSIC_RECOGNITION_API_URL`
+- `VITE_MUSIC_EDITOR_API_URL`
 
-```bash
-npm run build
-```
+Paste a valid Auth Service access token into the recognition form. The token is
+kept in component state only and is sent to the services for the duration of
+the workflow; it is not persisted in browser storage.
 
-Preview the production build:
-
-```bash
-npm run preview
-```
-
-Run lint checks:
+## Validation
 
 ```bash
+npm test
 npm run lint
+npm run build
 ```

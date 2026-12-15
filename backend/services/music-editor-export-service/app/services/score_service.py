@@ -32,10 +32,7 @@ class ScoreService:
         musicxml: str,
         title: str,
     ) -> Score:
-        original_musicxml = musicxml
         score_obj = MusicXMLService.parse(musicxml)
-        MusicXMLService.assign_stable_ids(score_obj)
-        normalized = MusicXMLService.serialize(score_obj)
         metadata = MusicXMLService.get_metadata(score_obj)
         score_title = metadata["title"] if metadata["title"] != "Untitled score" else title
 
@@ -44,7 +41,7 @@ class ScoreService:
             project_id=project_id,
             recognition_result_id=recognition_result_id,
             title=score_title,
-            draft_musicxml_content=normalized,
+            draft_musicxml_content=musicxml,
             draft_revision=1,
         )
         self.db.add(score)
@@ -53,7 +50,7 @@ class ScoreService:
         version = ScoreVersion(
             score_id=score.id,
             version_number=1,
-            musicxml_content=original_musicxml,
+            musicxml_content=musicxml,
             description="Original recognized score",
             created_by=user_id,
         )

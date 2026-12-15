@@ -79,9 +79,11 @@ class NotationNote(BaseModel):
     pitch: str | None = None
     octave: int | None = None
     accidental: str | None = None
+    pitch_accidentals: list[str | None] = Field(default_factory=list)
     duration: float
     type: str | None = None
     dotted: bool = False
+    offset: float = Field(ge=0)
     measure_number: int
     part_id: str
     voice_id: str | None = None

@@ -6,11 +6,11 @@ class Settings(BaseSettings):
     JWT_SECRET: str
     JWT_ALG: str = "HS256"
 
-    MINIO_ENDPOINT: str = "seaweedfs:8333"
-    MINIO_ACCESS_KEY: str
-    MINIO_SECRET_KEY: str
-    MINIO_BUCKET: str = "sheet-music"
-    MINIO_SECURE: bool = False
+    SEAWEEDFS_ENDPOINT: str = "seaweedfs:8333"
+    SEAWEEDFS_ACCESS_KEY: str
+    SEAWEEDFS_SECRET_KEY: str
+    SEAWEEDFS_BUCKET: str = "sheet-music"
+    SEAWEEDFS_SECURE: bool = False
 
     MAX_UPLOAD_SIZE_BYTES: int = 20 * 1024 * 1024
     MAX_PDF_PAGE_COUNT: int = 100

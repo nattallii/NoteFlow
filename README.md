@@ -81,7 +81,7 @@ Configure these environment files before starting the containers:
 
 Set the Music Project Service `JWT_SECRET` to the same value as the Auth
 Service. Keep the two SeaweedFS S3 credentials in sync with the corresponding
-`MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` in the Music Project Service `.env`.
+`SEAWEEDFS_ACCESS_KEY` and `SEAWEEDFS_SECRET_KEY` in the Music Project Service `.env`.
 
 Create the Editor & Export environment file on Windows with:
 

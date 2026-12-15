@@ -1,0 +1,174 @@
+import { useEffect, useRef } from 'react'
+import { prepareNotation, splitGap } from './scoreNotation'
+
+const MEASURE_WIDTH = 230
+const STAFF_HEIGHT = 150
+const MEASURES_PER_SYSTEM = 4
+const ACCIDENTALS = new Set(['#', 'b', 'n', '##', 'bb'])
+
+function createTickables(elements, clef, Vex) {
+  const byVoice = new Map()
+  for (const element of elements) {
+    if (!byVoice.has(element.voiceId)) byVoice.set(element.voiceId, [])
+    byVoice.get(element.voiceId).push(element)
+  }
+
+  return [...byVoice.values()].map((voiceElements) => {
+    const tickables = []
+    let cursor = 0
+    for (const element of voiceElements.sort((left, right) => left.offset - right.offset)) {
+      if (!Number.isFinite(element.offset) || element.offset < 0 || element.quarterLength <= 0) {
+        throw new Error(`Invalid rhythm for notation element ${element.id}.`)
+      }
+      if (element.offset < cursor - 0.0001) {
+        throw new Error(`Overlapping notes in one voice are not supported (${element.id}).`)
+      }
+      for (const duration of splitGap(element.offset - cursor)) {
+        tickables.push(new Vex.GhostNote(duration))
+      }
+
+      const note = new Vex.StaveNote({
+        keys: element.keys,
+        duration: element.duration,
+        clef,
+        autoStem: true,
+      })
+      element.accidentals.forEach((accidental, index) => {
+        if (accidental) {
+          if (!ACCIDENTALS.has(accidental)) {
+            throw new Error(`Unsupported accidental "${accidental}" on ${element.id}.`)
+          }
+          note.addModifier(new Vex.Accidental(accidental), index)
+        }
+      })
+      if (element.dotted) note.addModifier(new Vex.Dot(), 0)
+      tickables.push(note)
+      cursor = element.offset + element.quarterLength
+    }
+    return tickables
+  })
+}
+
+async function drawNotation(container, notation) {
+  const prepared = prepareNotation(notation)
+  const Vex = await import('vexflow/bravura')
+  const width = Math.max(640, 50 + MEASURES_PER_SYSTEM * MEASURE_WIDTH)
+  const systemsByPart = prepared.parts.map((part) => (
+    Math.ceil(part.measures.length / MEASURES_PER_SYSTEM)
+  ))
+  const height = 50 + prepared.parts.reduce((total, part, index) => {
+    const staffCount = new Set(part.measures.flatMap((measure) => (
+      measure.elements.map((element) => element.staff).filter(Boolean)
+    ))).size || 1
+    return total + staffCount * systemsByPart[index] * STAFF_HEIGHT
+  }, 0)
+  const renderer = new Vex.Renderer(container, Vex.Renderer.Backends.SVG)
+  renderer.resize(width, height)
+  const context = renderer.getContext()
+
+  let nextPartY = 25
+  prepared.parts.forEach((part) => {
+    const staffNumbers = part.measures.some((measure) => (
+      measure.elements.some((element) => element.staff)
+    ))
+      ? [...new Set([
+        ...part.measures.flatMap((measure) => measure.elements
+          .map((element) => element.staff)
+          .filter(Boolean)),
+      ])].sort((left, right) => left - right)
+      : [1]
+    const systems = Math.ceil(part.measures.length / MEASURES_PER_SYSTEM)
+    context.save()
+    context.setFont('Arial', 13, 'bold')
+    context.fillText(part.name, 12, nextPartY - 5)
+    context.restore()
+
+    for (let systemIndex = 0; systemIndex < systems; systemIndex += 1) {
+      const systemMeasures = part.measures.slice(
+        systemIndex * MEASURES_PER_SYSTEM,
+        (systemIndex + 1) * MEASURES_PER_SYSTEM,
+      )
+      staffNumbers.forEach((staffNumber, staffIndex) => {
+        const y = nextPartY + staffIndex * STAFF_HEIGHT
+        systemMeasures.forEach((measure, measureIndex) => {
+          const stave = new Vex.Stave(
+            15 + measureIndex * MEASURE_WIDTH,
+            y,
+            MEASURE_WIDTH,
+          )
+          stave.setMeasure(measure.number)
+          if (staffIndex === 0) {
+            const previousMeasure = measureIndex > 0 ? systemMeasures[measureIndex - 1] : null
+            if (measureIndex === 0 || previousMeasure?.clef !== measure.clef) {
+              stave.addClef(measure.clef)
+            }
+            if (measureIndex === 0 || previousMeasure?.keySignature !== measure.keySignature) {
+              if (measure.keySignature) stave.addKeySignature(measure.keySignature)
+            }
+            if (measureIndex === 0 || previousMeasure?.timeSignature !== measure.timeSignature) {
+              if (measure.timeSignature) stave.addTimeSignature(measure.timeSignature)
+            }
+          }
+          stave.setContext(context).draw()
+
+          const staffElements = measure.elements.filter((element) => (
+            staffNumber === 1 || element.staff === staffNumber
+          ))
+          const tickableGroups = createTickables(staffElements, measure.clef, Vex)
+          if (tickableGroups.length === 0) return
+          const voices = tickableGroups.map((tickables) => {
+            const voice = new Vex.Voice(measure.timeSignature || '4/4').setStrict(false)
+            voice.addTickables(tickables)
+            return voice
+          })
+          new Vex.Formatter().joinVoices(voices).format(voices, MEASURE_WIDTH - 60)
+          voices.forEach((voice) => voice.draw(context, stave))
+        })
+      })
+      nextPartY += staffNumbers.length * STAFF_HEIGHT
+    }
+  })
+}
+
+export default function ScoreRenderer({ notation }) {
+  const containerRef = useRef(null)
+  const errorRef = useRef(null)
+
+  useEffect(() => {
+    const container = containerRef.current
+    const errorElement = errorRef.current
+    if (!container || !errorElement || !notation) return
+    container.replaceChildren()
+    errorElement.hidden = true
+    errorElement.textContent = ''
+    let cancelled = false
+    async function render() {
+      try {
+        await drawNotation(container, notation)
+      } catch (error) {
+        if (cancelled) return
+        container.replaceChildren()
+        errorElement.textContent = error instanceof Error
+          ? error.message
+          : 'The score could not be rendered.'
+        errorElement.hidden = false
+      }
+    }
+    void render()
+    return () => {
+      cancelled = true
+      container.replaceChildren()
+    }
+  }, [notation])
+
+  return (
+    <div className="score-frame">
+      <p className="error-message" role="alert" ref={errorRef} hidden />
+      <div className="score-scroll" ref={containerRef} aria-label="Recognized sheet music" />
+      <p className="score-note">
+        The original MusicXML remains stored with the score. Editorial marks and advanced notation
+        not represented by the notation API are not drawn here.
+      </p>
+    </div>
+  )
+}
