@@ -46,6 +46,15 @@ async def test_authentication_is_required(client):
 
 
 @pytest.mark.asyncio
+async def test_creating_a_project_requires_authentication(client):
+    response = await client.post(
+        "/api/v1/projects",
+        json={"title": "Guest project"},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_expired_token_is_rejected(client):
     expired = jwt.encode(
         {

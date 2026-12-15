@@ -32,7 +32,7 @@ class MusicXMLService:
         return None
 
     @staticmethod
-    def parse(musicxml: str):
+    def parse(musicxml: str, require_notes: bool = True):
         if not musicxml or not any(
             root_name in musicxml for root_name in ("<score-partwise", "<score-timewise")
         ):
@@ -55,7 +55,9 @@ class MusicXMLService:
             raise MusicXMLValidationError("MusicXML must contain at least one score part")
         MusicXMLService._restore_element_ids(score, root)
         notes_and_rests = list(score.recurse().notesAndRests)
-        if not any(isinstance(element, (Note, chord.Chord)) for element in notes_and_rests):
+        if require_notes and not any(
+            isinstance(element, (Note, chord.Chord)) for element in notes_and_rests
+        ):
             raise MusicXMLValidationError("MusicXML contains no recognized notes or chords")
         if not any(
             part.getElementsByClass(stream.Measure)
@@ -110,6 +112,7 @@ class MusicXMLService:
                 element for element in xml_part
                 if element.tag.rsplit("}", 1)[-1] == "measure"
             ]
+            divisions = 1.0
             for measure_index_value, xml_measure in enumerate(xml_measures):
                 if measure_index_value >= len(measures):
                     break
@@ -117,7 +120,6 @@ class MusicXMLService:
                 elements = list(measure.recurse().notesAndRests)
                 cursor = 0.0
                 last_chord_offset = None
-                divisions = 1.0
                 matched_chord_tones: dict[int, set[int]] = {}
                 for event in xml_measure:
                     tag = event.tag.rsplit("}", 1)[-1]
@@ -281,10 +283,10 @@ class MusicXMLService:
         return musicxml
 
     @staticmethod
-    def validate(musicxml: str) -> str:
-        score = MusicXMLService.parse(musicxml)
+    def validate(musicxml: str, require_notes: bool = True) -> str:
+        score = MusicXMLService.parse(musicxml, require_notes=require_notes)
         serialized = MusicXMLService.serialize(score)
-        MusicXMLService.parse(serialized)
+        MusicXMLService.parse(serialized, require_notes=require_notes)
         return serialized
 
     @staticmethod

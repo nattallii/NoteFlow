@@ -115,7 +115,10 @@ class ScoreService:
         await self.db.commit()
 
     def get_draft(self, score: Score):
-        draft = MusicXMLService.parse(score.draft_musicxml_content)
+        draft = MusicXMLService.parse(
+            score.draft_musicxml_content,
+            require_notes=False,
+        )
         MusicXMLService.assign_stable_ids(draft)
         return draft
 
@@ -195,7 +198,10 @@ class ScoreService:
         expected_revision: int,
     ) -> ScoreVersion:
         self.check_revision(score, expected_revision)
-        draft = MusicXMLService.validate(version.musicxml_content)
+        draft = MusicXMLService.validate(
+            version.musicxml_content,
+            require_notes=False,
+        )
         score.draft_musicxml_content = draft
         score.draft_revision += 1
         score.current_version_id = version.id
@@ -379,6 +385,7 @@ class ScoreService:
                 (
                     float(item.getOffsetInHierarchy(measure)) + float(item.duration.quarterLength)
                     for item in existing
+                    if not isinstance(item, Rest)
                 ),
                 default=0.0,
             )
@@ -390,16 +397,43 @@ class ScoreService:
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"Element would exceed measure duration ({bar_length} quarter notes)",
             )
+        overlapping_rests = []
         for item in existing:
             item_start = float(item.getOffsetInHierarchy(measure))
             item_end = item_start + float(item.duration.quarterLength)
             if position < item_end - 0.0001 and end > item_start + 0.0001:
+                if isinstance(item, Rest):
+                    overlapping_rests.append((item, item_start, item_end))
+                    continue
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_ENTITY,
                     "Element overlaps another element in the selected voice",
                 )
 
         insertion_target = target_voice or measure
+        for rest, rest_start, rest_end in overlapping_rests:
+            rest_site = rest.activeSite
+            if rest_site is None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "Rest has no measure",
+                )
+            rest_id = str(rest.id)
+            site_offset = float(rest_site.getOffsetInHierarchy(measure))
+            rest_site.remove(rest)
+            left_length = position - rest_start
+            right_length = rest_end - end
+            if left_length > 0.0001:
+                left_rest = Rest(quarterLength=left_length)
+                left_rest.id = rest_id
+                rest_site.insert(rest_start - site_offset, left_rest)
+            if right_length > 0.0001:
+                right_rest = Rest(quarterLength=right_length)
+                right_rest.id = (
+                    rest_id if left_length <= 0.0001
+                    else f"{rest_id}-remainder-{uuid.uuid4().hex}"
+                )
+                rest_site.insert(end - site_offset, right_rest)
         insertion_target.insert(position - voice_offset, element)
 
     async def update_rest(

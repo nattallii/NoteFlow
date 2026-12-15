@@ -4,6 +4,7 @@ import { clearToken, getToken, setToken, setGuestToken } from './api/client';
 import VexFlowStaff from './components/VexFlowStaff';
 import ScoreRenderer from './ScoreRenderer';
 import { durationToType, getSelectedTone, normalizeElement } from './editorElements';
+import { findNextAvailablePosition } from './noteInsertion.js';
 import './App.css';
 
 const SAVED_SCORES_STORAGE_KEY = 'noteflow_saved_scores_v1';
@@ -185,7 +186,7 @@ function extractElementsFromNotation(notationData, fallbackPart = 'P1') {
           }
         }
       }
-      if (result.length > 0) return result;
+      return result;
     }
 
     if (Array.isArray(src.elements) && src.elements.length > 0) {
@@ -749,8 +750,16 @@ export default function App() {
             setIsAuthenticated(true);
           } else {
             setIsAuthenticated(false);
-            setGuestSessionId(account.guest_session_id);
-            setStatusBanner('Guest session restored.');
+            if (account.guest_session_id) {
+              setGuestSessionId(account.guest_session_id);
+              setStatusBanner('Guest session restored.');
+              return;
+            }
+            const guest = await noteflowService.createGuestSession();
+            if (!mounted) return;
+            setGuestToken(guest.guest_token);
+            setGuestSessionId(guest.guest_session_id);
+            setStatusBanner('Guest mode ready. Upload and convert without an account.');
             return;
           }
         } catch (err) {
@@ -898,7 +907,7 @@ export default function App() {
     }
 
     const parsedElements = extractElementsFromNotation(notation);
-    if (!Array.isArray(parsedElements) || parsedElements.length === 0) {
+    if (!Array.isArray(parsedElements)) {
       throw new Error('The score notation endpoint returned no supported musical elements.');
     }
 
@@ -921,9 +930,11 @@ export default function App() {
       element.id === preferredSelectionId ||
       element.tone_ids?.includes(preferredSelectionId)
     ));
-    const selectedId = preferredElement && preferredSelectionId
-      ? preferredSelectionId
-      : parsedElements[0].tone_ids?.[0] || parsedElements[0].id;
+    const selectedId = parsedElements.length === 0
+      ? ''
+      : preferredElement && preferredSelectionId
+        ? preferredSelectionId
+        : parsedElements[0].tone_ids?.[0] || parsedElements[0].id;
     const selectedItem = parsedElements.find((element) => (
       element.id === selectedId || element.tone_ids?.includes(selectedId)
     ));
@@ -937,11 +948,30 @@ export default function App() {
         setPropAccidental(tone?.accidental || selectedItem.accidental || '');
       }
     }
-    setAddPartId(notation.parts[0]?.id || '');
-    setAddMeasureNumber(Number(notation.parts[0]?.measures?.[0]?.number) || 1);
-    setAddVoiceId(notation.parts[0]?.measures?.[0]?.elements?.[0]?.voice_id || '1');
-    setAddPosition(0);
-    return true;
+    const addPart = notation.parts?.find((part) => String(part.id) === addPartId)
+      || notation.parts?.[0];
+    const addMeasure = addPart?.measures?.find(
+      (measure) => Number(measure.number) === Number(addMeasureNumber)
+    ) || addPart?.measures?.[0];
+    const measureVoices = [...new Set(
+      (addMeasure?.elements || []).map((element) => String(element.voice_id || '1'))
+    )];
+    const nextVoiceId = measureVoices.includes(addVoiceId)
+      ? addVoiceId
+      : measureVoices[0] || '1';
+    const nextPartId = String(addPart?.id || '');
+    const nextMeasureNumber = Number(addMeasure?.number) || 1;
+    setAddPartId(nextPartId);
+    setAddMeasureNumber(nextMeasureNumber);
+    setAddVoiceId(nextVoiceId);
+    setAddPosition(findNextAvailablePosition(
+      notation,
+      nextPartId,
+      nextMeasureNumber,
+      nextVoiceId,
+      addDuration,
+    ));
+    return notation;
   }
 
   async function reloadAfterRevisionConflict(targetScoreId, preferredSelectionId = '') {
@@ -1022,7 +1052,8 @@ export default function App() {
     }
   }
 
-  async function handleAddNote() {
+  async function handleAddNote(event) {
+    event.preventDefault();
     if (!scoreId) {
       setErrorBanner('Спочатку розпізнайте та імпортуйте партитуру перед редагуванням.');
       return;
@@ -1616,6 +1647,13 @@ export default function App() {
                       );
                       setAddMeasureNumber(Number(part?.measures?.[0]?.number) || 1);
                       setAddVoiceId('1');
+                      setAddPosition(findNextAvailablePosition(
+                        scoreNotation,
+                        event.target.value,
+                        Number(part?.measures?.[0]?.number) || 1,
+                        '1',
+                        addDuration,
+                      ));
                     }}
                     required
                   >
@@ -1629,7 +1667,17 @@ export default function App() {
                     id="add-note-measure"
                     className="input"
                     value={addMeasureNumber}
-                    onChange={(event) => setAddMeasureNumber(Number(event.target.value))}
+                    onChange={(event) => {
+                      const measureNumber = Number(event.target.value);
+                      setAddMeasureNumber(measureNumber);
+                      setAddPosition(findNextAvailablePosition(
+                        scoreNotation,
+                        addPartId,
+                        measureNumber,
+                        addVoiceId,
+                        addDuration,
+                      ));
+                    }}
                     required
                   >
                     {addMeasureOptions.map((measureNumber) => (
@@ -1642,7 +1690,16 @@ export default function App() {
                     id="add-note-voice"
                     className="input"
                     value={addVoiceId}
-                    onChange={(event) => setAddVoiceId(event.target.value)}
+                    onChange={(event) => {
+                      setAddVoiceId(event.target.value);
+                      setAddPosition(findNextAvailablePosition(
+                        scoreNotation,
+                        addPartId,
+                        addMeasureNumber,
+                        event.target.value,
+                        addDuration,
+                      ));
+                    }}
                   >
                     {addVoiceOptions.map((voiceId) => (
                       <option key={voiceId} value={voiceId}>{voiceId}</option>

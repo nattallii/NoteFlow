@@ -1,12 +1,15 @@
+from datetime import datetime, timedelta, timezone
+
+import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
 from app.db.session import get_db
 from app.core.security import hash_password
+from app.core.config import settings
 from app.models.auth import User
 from app.schemas.auth import UserLogin
-from app.core.config import settings
 from app.core.jwt import create_access_token, create_refresh_token
 
 
@@ -176,6 +179,48 @@ async def test_refresh_endpoint_rejects_access_token(client, db_session):
     )
 
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_current_account_reports_anonymous_without_authentication(client):
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {"authenticated": False}
+
+
+@pytest.mark.asyncio
+async def test_current_account_restores_guest_session(client):
+    created = await client.post("/api/v1/auth/guest/session")
+    assert created.status_code == 200
+
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {
+        "guest_session_id": created.json()["guest_session_id"],
+        "authenticated": False,
+        "kind": "guest",
+    }
+
+
+@pytest.mark.asyncio
+async def test_current_account_clears_expired_access_cookie_and_restores_guest(client):
+    guest = await client.post("/api/v1/auth/guest/session")
+    guest_session_id = guest.json()["guest_session_id"]
+    expired_access = jwt.encode(
+        {
+            "sub": "7",
+            "type": "access",
+            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
+        },
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALG,
+    )
+    client.cookies.set("noteflow_access", expired_access)
+
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["guest_session_id"] == guest_session_id
+    assert response.headers["set-cookie"].startswith("noteflow_access=")
 
 
 @pytest.mark.asyncio

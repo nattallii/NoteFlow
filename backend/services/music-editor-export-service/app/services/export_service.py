@@ -18,7 +18,10 @@ class ExportService:
     def export_musicxml(musicxml: str, job_id: uuid.UUID) -> Path:
         ExportService._ensure_storage()
         path = Path(settings.EXPORT_STORAGE_DIR) / f"{job_id}.musicxml"
-        path.write_text(MusicXMLService.validate(musicxml), encoding="utf-8")
+        path.write_text(
+            MusicXMLService.validate(musicxml, require_notes=False),
+            encoding="utf-8",
+        )
         if path.stat().st_size == 0:
             raise ExportError("Generated MusicXML file is empty")
         return path
@@ -26,7 +29,7 @@ class ExportService:
     @staticmethod
     def export_midi(musicxml: str, job_id: uuid.UUID) -> Path:
         ExportService._ensure_storage()
-        score = MusicXMLService.parse(musicxml)
+        score = MusicXMLService.parse(musicxml, require_notes=False)
         path = Path(settings.EXPORT_STORAGE_DIR) / f"{job_id}.mid"
         score.write("midi", fp=str(path))
         if path.stat().st_size == 0:
@@ -43,7 +46,10 @@ class ExportService:
             )
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = Path(tmp) / "score.musicxml"
-            xml_path.write_text(MusicXMLService.validate(musicxml), encoding="utf-8")
+            xml_path.write_text(
+                MusicXMLService.validate(musicxml, require_notes=False),
+                encoding="utf-8",
+            )
             pdf_path = Path(settings.EXPORT_STORAGE_DIR) / f"{job_id}.pdf"
             try:
                 result = subprocess.run(

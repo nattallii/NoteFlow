@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Response, Cookie, HTTPException, status
+from fastapi import APIRouter, Depends, Response, Cookie
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import RefreshRequest, Token, UserLogin, UserCreate
@@ -15,23 +15,35 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.get("/me")
 async def get_current_account(
+    response: Response,
     access_cookie: str | None = Cookie(default=None, alias="noteflow_access"),
     guest_cookie: str | None = Cookie(default=None, alias="noteflow_guest"),
 ):
-    if not access_cookie and not guest_cookie:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authorization token required")
-    try:
-        token = access_cookie or guest_cookie
-        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
-        if payload.get("type") == "guest":
-            return {"guest_session_id": str(payload["sub"]), "authenticated": False, "kind": "guest"}
-        if payload.get("type") != "access":
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "An access token is required")
-        return {"user_id": int(payload["sub"]), "authenticated": True}
-    except HTTPException:
-        raise
-    except (PyJWTError, KeyError, TypeError, ValueError):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+    for token, cookie_name in (
+        (access_cookie, "noteflow_access"),
+        (guest_cookie, "noteflow_guest"),
+    ):
+        if not token:
+            continue
+        try:
+            payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALG])
+        except (PyJWTError, KeyError, TypeError, ValueError):
+            response.delete_cookie(cookie_name, path="/")
+            continue
+
+        if payload.get("type") == "guest" and payload.get("sub"):
+            return {
+                "guest_session_id": str(payload["sub"]),
+                "authenticated": False,
+                "kind": "guest",
+            }
+        if payload.get("type") == "access":
+            try:
+                return {"user_id": int(payload["sub"]), "authenticated": True}
+            except (KeyError, TypeError, ValueError):
+                pass
+        response.delete_cookie(cookie_name, path="/")
+    return {"authenticated": False}
 
 
 @router.post("/guest/session")

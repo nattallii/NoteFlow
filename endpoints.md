@@ -436,21 +436,24 @@ Score response schema:
 recognition_result_id: UUID, title: string, current_version_id: UUID|null,
 draft_revision: integer, created_at: datetime, updated_at: datetime}`.
 Score content response is `{score_id: UUID, revision: integer, musicxml:
-string}`. Version response is `{id: UUID, score_id: UUID, version_number:
+string, element_id?: string|null}`; note/rest creation also returns the new
+element ID. Version response is `{id: UUID, score_id: UUID, version_number:
 integer, description: string|null, created_at: datetime}`. Export response is
 `{id: UUID, score_id: UUID, version_id: UUID, format: string, status:
 "pending"|"processing"|"completed"|"failed", error_message: string|null,
 created_at: datetime, completed_at: datetime|null}`.
 
-All score, version, and export routes require an access JWT. Score mutations
-use optimistic concurrency: send the current `expected_revision`; successful
+Score, version, and export routes accept an authenticated user access JWT or a
+guest-session JWT/cookie and enforce ownership against that principal.
+Account/project routes remain access-token-only. Score mutations use
+optimistic concurrency: send the current `expected_revision`; successful
 draft mutations increment it. A mismatch returns `409`.
 
 #### `POST /api/v1/scores/import`
 
 - **Purpose / frontend:** import a completed Recognition task into the Editor; the Editor itself fetches its task, metadata and MusicXML from Recognition.
-- **Auth / parameters:** access JWT; required `Authorization` header is also explicitly read and forwarded; no path/query parameters.
-- **Headers / body:** `Authorization: Bearer <access_token>` and JSON `{"recognition_id":"<Recognition task UUID>"}`. This is the task ID, not the result ID or project-side request ID.
+- **Auth / parameters:** user access JWT or guest session; the `Authorization` header is also explicitly read and forwarded; no path/query parameters.
+- **Headers / body:** `Authorization: Bearer <session_token>` and JSON `{"recognition_id":"<Recognition task UUID>"}`. This is the task ID, not the result ID or project-side request ID.
 - **Example request body:** `{"recognition_id":"0e4b7991-4787-48f0-ac78-6be55e820071"}`.
 - **Success:** `201`, `ScoreResponse`; creates initial version 1 and draft revision 1.
 - **Example response:** `{"id":"a12650b3-2cd1-4836-b8b5-1a2209580440","user_id":7,"project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","recognition_result_id":"b4cb33bc-bdd1-4f4a-a9da-d30f9d1c918a","title":"Recognized score 0e4b7991-4787-48f0-ac78-6be55e820071","current_version_id":"675b32f3-fc68-4f1d-9e55-b5e82ecf51d3","draft_revision":1,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}`.
@@ -458,8 +461,8 @@ draft mutations increment it. A mismatch returns `409`.
 
 #### `GET /api/v1/scores`
 
-- **Purpose / frontend:** list the current user's imported scores.
-- **Auth / parameters:** access JWT; no path/query parameters.
+- **Purpose / frontend:** list scores owned by the current user or guest session.
+- **Auth / parameters:** user access JWT or guest session; no path/query parameters.
 - **Example request body:** none.
 - **Success:** `200`, array of `ScoreResponse`.
 - **Example response:** `[{"id":"a12650b3-2cd1-4836-b8b5-1a2209580440","user_id":7,"project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","recognition_result_id":"b4cb33bc-bdd1-4f4a-a9da-d30f9d1c918a","title":"Recognized score ...","current_version_id":"675b32f3-fc68-4f1d-9e55-b5e82ecf51d3","draft_revision":1,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}]`.
@@ -468,7 +471,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/scores/{score_id}`
 
 - **Purpose / frontend:** read an owned score's metadata.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ScoreResponse`.
 - **Example response:** same `ScoreResponse` shape as the import response.
@@ -477,7 +480,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/scores/{score_id}/content`
 
 - **Purpose / frontend:** retrieve the current MusicXML draft and revision for source-preserving workflows and consistency checks.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ScoreContentResponse`.
 - **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":1,"musicxml":"<?xml version=\"1.0\"?><score-partwise>...</score-partwise>"}`.
@@ -486,7 +489,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/scores/{score_id}/notation`
 
 - **Purpose / frontend:** retrieve the current score as structured editable notation JSON.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `NotationResponse` containing score metadata, parts, instruments, measures, key/time signatures, clefs, stable note/rest/chord element IDs, per-pitch accidentals, and measure-relative rhythmic offsets.
 - **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","title":"My composition","composer":"Composer","tempo":120.0,"key_signature":"G","time_signature":"4/4","revision":1,"parts":[{"id":"P1","name":"Piano","instrument":"Piano","staves":[],"measures":[{"number":1,"clef":"G","key_signature":"G","time_signature":"4/4","elements":[{"id":"P1-m1-note-1","kind":"note","pitch":"C","octave":4,"accidental":null,"pitch_accidentals":[null],"duration":1.0,"type":"quarter","dotted":false,"offset":0.0,"measure_number":1,"part_id":"P1","voice_id":null}]}]}]}`.
@@ -494,8 +497,8 @@ draft mutations increment it. A mismatch returns `409`.
 
 #### `DELETE /api/v1/scores/{score_id}`
 
-- **Purpose / frontend:** delete an owned score and its score versions.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Purpose / frontend:** delete a score owned by the current user or guest session and its versions.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `204 No Content`.
 - **Example response:** no response body.
@@ -504,7 +507,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `PATCH /api/v1/scores/{score_id}/notes/{note_id}`
 
 - **Purpose / frontend:** update an existing note's pitch, octave, accidental, and/or duration.
-- **Auth / parameters:** access JWT; `score_id: UUID`; `note_id: string` stable MusicXML element ID.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`; `note_id: string` stable MusicXML element ID.
 - **Headers / body:** JSON requires `expected_revision: integer >= 1`; optional nullable `pitch: string`, `octave: integer 0–9`, `accidental: "sharp"|"flat"|"natural"|"double-sharp"|"double-flat"`, `quarter_length: number > 0`.
 - **Example request body:** `{"expected_revision":1,"pitch":"F#4","octave":4,"accidental":"sharp","quarter_length":1}`.
 - **Success:** `200`, updated `ScoreContentResponse` with incremented revision and MusicXML.
@@ -513,18 +516,18 @@ draft mutations increment it. A mismatch returns `409`.
 
 #### `POST /api/v1/scores/{score_id}/notes`
 
-- **Purpose / frontend:** append a note to a measure and part.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
-- **Headers / body:** JSON `expected_revision: integer >= 1`, `measure_number: integer >= 1`, optional `part_id: string|null`, `pitch: string` (2–16 characters), `quarter_length: number > 0`.
-- **Example request body:** `{"expected_revision":1,"measure_number":1,"part_id":"P1","pitch":"F#4","quarter_length":1}`.
-- **Success:** `201`, `ScoreContentResponse`.
-- **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":2,"musicxml":"<?xml ...?><score-partwise>...</score-partwise>"}`.
+- **Purpose / frontend:** insert a note at a measure-relative position in a selected part and voice.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
+- **Headers / body:** JSON `expected_revision: integer >= 1`, `measure_number: integer >= 1`, optional `part_id: string|null`, `voice_id: string|null`, `position: number >= 0`, `pitch: string` (1–16 characters), `octave: integer 0–9|null`, `accidental: "sharp"|"flat"|"natural"|"double-sharp"|"double-flat"|null`, and `quarter_length: number > 0`.
+- **Example request body:** `{"expected_revision":1,"measure_number":1,"part_id":"P1","voice_id":"1","position":1,"pitch":"F","octave":4,"accidental":"sharp","quarter_length":1}`.
+- **Success:** `201`, `ScoreContentResponse` with incremented revision, updated MusicXML and the new `element_id`.
+- **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":2,"musicxml":"<?xml ...?><score-partwise>...</score-partwise>","element_id":"P1-m1-note-2"}`.
 - **Errors:** `401`; `403`; `404` score/part/measure missing; `409` revision conflict; `422` invalid body or pitch.
 
 #### `DELETE /api/v1/scores/{score_id}/notes/{note_id}`
 
 - **Purpose / frontend:** remove a note or rest addressed by its stable element ID.
-- **Auth / parameters:** access JWT; `score_id: UUID`; `note_id: string`; required query `expected_revision: integer`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`; `note_id: string`; required query `expected_revision: integer`.
 - **Example request body:** none.
 - **Success:** `200`, updated `ScoreContentResponse`.
 - **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":3,"musicxml":"<?xml ...?><score-partwise>...</score-partwise>"}`.
@@ -533,7 +536,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `POST /api/v1/scores/{score_id}/rests`
 
 - **Purpose / frontend:** append a rest to a measure and part.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Headers / body:** JSON `expected_revision: integer >= 1`, `measure_number: integer >= 1`, optional `part_id: string|null`, `quarter_length: number > 0`.
 - **Example request body:** `{"expected_revision":2,"measure_number":1,"part_id":"P1","quarter_length":1}`.
 - **Success:** `201`, `ScoreContentResponse`.
@@ -543,7 +546,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `PATCH /api/v1/scores/{score_id}/rests/{rest_id}`
 
 - **Purpose / frontend:** change a rest's duration.
-- **Auth / parameters:** access JWT; `score_id: UUID`; `rest_id: string` stable element ID.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`; `rest_id: string` stable element ID.
 - **Headers / body:** JSON `{"expected_revision":integer>=1,"quarter_length":number>0}`.
 - **Example request body:** `{"expected_revision":3,"quarter_length":2}`.
 - **Success:** `200`, updated `ScoreContentResponse`.
@@ -553,7 +556,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `DELETE /api/v1/scores/{score_id}/rests/{rest_id}`
 
 - **Purpose / frontend:** remove a rest by stable element ID.
-- **Auth / parameters:** access JWT; `score_id: UUID`; `rest_id: string`; required query `expected_revision: integer`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`; `rest_id: string`; required query `expected_revision: integer`.
 - **Example request body:** none.
 - **Success:** `200`, updated `ScoreContentResponse`.
 - **Example response:** `{"score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","revision":5,"musicxml":"<?xml ...?><score-partwise>...</score-partwise>"}`.
@@ -562,7 +565,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `POST /api/v1/scores/{score_id}/versions`
 
 - **Purpose / frontend:** save a snapshot of the current draft.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Headers / body:** JSON `expected_revision: integer >= 1`, optional `description: string|null` (maximum 1024 characters).
 - **Example request body:** `{"expected_revision":5,"description":"Corrected measure 1"}`.
 - **Success:** `200`, `ScoreVersionResponse`.
@@ -572,7 +575,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/scores/{score_id}/versions`
 
 - **Purpose / frontend:** list saved versions in ascending version-number order.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, array of `ScoreVersionResponse`.
 - **Example response:** `[{"id":"675b32f3-fc68-4f1d-9e55-b5e82ecf51d3","score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","version_number":1,"description":"Original recognized score","created_at":"2026-01-02T03:04:05Z"}]`.
@@ -581,7 +584,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/scores/{score_id}/versions/{version_id}`
 
 - **Purpose / frontend:** retrieve a saved version, including its immutable MusicXML content.
-- **Auth / parameters:** access JWT; `score_id: UUID`, `version_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`, `version_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ScoreVersionResponse`.
 - **Example response:** `{"id":"675b32f3-fc68-4f1d-9e55-b5e82ecf51d3","score_id":"a12650b3-2cd1-4836-b8b5-1a2209580440","version_number":1,"description":"Original recognized score","created_at":"2026-01-02T03:04:05Z"}`.
@@ -590,7 +593,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `POST /api/v1/scores/{score_id}/versions/{version_id}/restore`
 
 - **Purpose / frontend:** restore a saved version into the editable draft.
-- **Auth / parameters:** access JWT; `score_id: UUID`, `version_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`, `version_id: UUID`.
 - **Headers / body:** JSON `{"expected_revision":integer>=1}`.
 - **Example request body:** `{"expected_revision":5}`.
 - **Success:** `200`, `ScoreVersionResponse` for the restored saved version. The returned schema does **not** contain the updated draft/revision; follow with `GET /scores/{score_id}/content`.
@@ -600,7 +603,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `POST /api/v1/scores/{score_id}/exports`
 
 - **Purpose / frontend:** synchronously export the selected score version as MusicXML, MIDI, or PDF.
-- **Auth / parameters:** access JWT; `score_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `score_id: UUID`.
 - **Headers / body:** JSON `format: "musicxml"|"midi"|"pdf"`; optional `version_id: UUID|null`. Omit version ID to export the latest draft. Supply a version ID to export that saved version.
 - **Example request body:** `{"format":"musicxml"}`.
 - **Success:** `200`, `ExportResponse`; generation is performed before the response, normally returning `status:"completed"`.
@@ -610,7 +613,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/exports/{export_id}`
 
 - **Purpose / frontend:** retrieve export job metadata/status.
-- **Auth / parameters:** access JWT; `export_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `export_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200`, `ExportResponse`.
 - **Example response:** same shape as successful export creation.
@@ -619,7 +622,7 @@ draft mutations increment it. A mismatch returns `409`.
 #### `GET /api/v1/exports/{export_id}/download`
 
 - **Purpose / frontend:** download a completed export.
-- **Auth / parameters:** access JWT; `export_id: UUID`.
+- **Auth / parameters:** user access JWT or guest session; `export_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200` binary response; MIME type is MusicXML, MIDI, or PDF; filename is `score-<score UUID>.<musicxml|mid|pdf>`.
 - **Example response:** raw bytes, not JSON.

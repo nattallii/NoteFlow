@@ -57,9 +57,10 @@ function createTickables(elements, clef, Vex, selectedElementId) {
   })
 }
 
-async function drawNotation(container, notation, selectedElementId) {
+async function drawNotation(container, notation, selectedElementId, isCancelled) {
   const prepared = prepareNotation(notation)
   const Vex = await import('vexflow/bravura')
+  if (isCancelled()) return []
   const width = Math.max(640, 50 + MEASURES_PER_SYSTEM * MEASURE_WIDTH)
   const systemsByPart = prepared.parts.map((part) => (
     Math.ceil(part.measures.length / MEASURES_PER_SYSTEM)
@@ -183,7 +184,14 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
     let cancelled = false
     async function render() {
       try {
-        hitTargetsRef.current = await drawNotation(container, notation, selectedElementId)
+        const hitTargets = await drawNotation(
+          container,
+          notation,
+          selectedElementId,
+          () => cancelled,
+        )
+        if (cancelled) return
+        hitTargetsRef.current = hitTargets
       } catch (error) {
         if (cancelled) return
         container.replaceChildren()

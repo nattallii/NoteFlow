@@ -1,15 +1,18 @@
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
 
 from music21 import chord, key, meter, note, stream
 import pytest
 from fastapi import HTTPException
 import httpx
+import jwt
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
+from app.core.config import settings
 from app.models.score import Score, ScoreVersion
 from app.services.export_service import ExportService
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
@@ -280,7 +283,7 @@ async def test_update_note_accepts_separate_pitch_and_octave_and_persists_revisi
 
 
 @pytest.mark.asyncio
-async def test_note_patch_endpoint_accepts_editor_payload_and_returns_persisted_xml():
+async def test_note_patch_endpoint_accepts_editor_payload_and_returns_persisted_xml(monkeypatch):
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -290,16 +293,26 @@ async def test_note_patch_endpoint_accepts_editor_payload_and_returns_persisted_
         await connection.run_sync(Base.metadata.create_all)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     guest_session_id = "guest-patch-test"
+    monkeypatch.setattr(
+        settings,
+        "JWT_SECRET",
+        "music-editor-guest-test-secret-key-over-32-bytes",
+    )
 
     async def override_db():
         async with session_factory() as session:
             yield session
 
-    async def override_principal():
-        return {"kind": "guest", "guest_session_id": guest_session_id}
-
     app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_principal] = override_principal
+    guest_token = jwt.encode(
+        {
+            "sub": guest_session_id,
+            "type": "guest",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        },
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALG,
+    )
     try:
         async with session_factory() as db:
             score = await ScoreService(db).create_score(
@@ -317,6 +330,7 @@ async def test_note_patch_endpoint_accepts_editor_payload_and_returns_persisted_
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
+            headers={"Authorization": f"Bearer {guest_token}"},
         ) as client:
             response = await client.patch(
                 f"/api/v1/scores/{score.id}/notes/{note_id}",
@@ -370,6 +384,23 @@ async def test_note_patch_endpoint_accepts_editor_payload_and_returns_persisted_
             assert delete_response.json()["revision"] == 4
             after_delete = MusicXMLService.parse(delete_response.json()["musicxml"])
             assert len(list(after_delete.recurse().getElementsByClass(note.Note))) == 1
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            unauthorized = await client.post(
+                f"/api/v1/scores/{score.id}/notes",
+                json={
+                    "expected_revision": 4,
+                    "measure_number": 1,
+                    "part_id": "P1",
+                    "pitch": "E",
+                    "octave": 4,
+                    "quarter_length": 1,
+                },
+            )
+            assert unauthorized.status_code == 401
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()
@@ -426,6 +457,135 @@ async def test_add_note_respects_position_voice_and_measure_capacity():
                 await service.add_note(
                     score, 2, 1, "Piano", "E4", 0.5, position=3.75, voice_id="1"
                 )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_add_notes_to_an_empty_measure_and_append_consecutively():
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    try:
+        source = MusicXMLService.parse(MUSICXML)
+        source.parts[0].append(stream.Measure(number=2))
+        musicxml = MusicXMLService.serialize(source)
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with session_factory() as db:
+            score = await ScoreService(db).create_score(
+                user_id=None,
+                project_id=None,
+                recognition_result_id=uuid.uuid4(),
+                musicxml=musicxml,
+                title="Empty measure additions",
+                guest_session_id="guest-empty-measure",
+            )
+            service = ScoreService(db)
+            first_revision, first_id = await service.add_note(
+                score,
+                expected_revision=1,
+                measure_number=2,
+                part_id="Piano",
+                pitch_name="F",
+                octave=5,
+                accidental="sharp",
+                quarter_length=0.5,
+            )
+            second_revision, second_id = await service.add_note(
+                score,
+                expected_revision=first_revision,
+                measure_number=2,
+                part_id="Piano",
+                pitch_name="G",
+                octave=4,
+                quarter_length=1,
+                position=0.5,
+                voice_id="1",
+            )
+
+            assert (first_revision, second_revision) == (2, 3)
+            assert first_id != second_id
+            updated = MusicXMLService.parse(
+                score.draft_musicxml_content,
+                require_notes=False,
+            )
+            measure = updated.parts[0].measure(2)
+            added = list(measure.notes)
+            assert [
+                (element.pitch.nameWithOctave, element.duration.quarterLength)
+                for element in added
+            ] == [("F#5", 0.5), ("G4", 1.0)]
+            assert [element.getOffsetInHierarchy(updated.parts[0].measure(2)) for element in added] == [
+                0.0,
+                0.5,
+            ]
+            notation = MusicXMLService.build_notation(
+                updated,
+                score.id,
+                second_revision,
+            )
+            note_elements = notation["parts"][0]["measures"][1]["elements"]
+            assert [element["id"] for element in note_elements if element["kind"] == "note"] == [
+                first_id,
+                second_id,
+            ]
+            remaining_rests = list(measure.getElementsByClass(note.Rest))
+            assert [
+                (rest.offset, rest.duration.quarterLength)
+                for rest in remaining_rests
+            ] == [(1.5, 2.0), (3.5, 0.5)]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_deleting_the_last_note_keeps_a_valid_editable_musicxml_draft():
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    try:
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with session_factory() as db:
+            score = await ScoreService(db).create_score(
+                user_id=None,
+                project_id=None,
+                recognition_result_id=uuid.uuid4(),
+                musicxml=MUSICXML,
+                title="Empty score after deletion",
+                guest_session_id="guest-delete-all",
+            )
+            service = ScoreService(db)
+            initial = MusicXMLService.build_notation(
+                service.get_draft(score),
+                score.id,
+                score.draft_revision,
+            )["parts"][0]["measures"][0]["elements"]
+            note_id = next(item["id"] for item in initial if item["kind"] == "note")
+            assert await service.delete_note_or_rest(score, note_id, 1) == 2
+
+            draft = service.get_draft(score)
+            notation = MusicXMLService.build_notation(
+                draft,
+                score.id,
+                score.draft_revision,
+            )
+            elements = notation["parts"][0]["measures"][0]["elements"]
+            assert elements
+            assert all(item["kind"] == "rest" for item in elements)
+            assert MusicXMLService.validate(
+                score.draft_musicxml_content,
+                require_notes=False,
+            )
+            with pytest.raises(MusicXMLValidationError, match="no recognized notes"):
+                MusicXMLService.parse(score.draft_musicxml_content)
     finally:
         await engine.dispose()
 
