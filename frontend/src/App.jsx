@@ -504,6 +504,7 @@ export default function App() {
   const [newProjectTitle, setNewProjectTitle] = useState('Новий проєкт партитури');
   const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFileName, setSelectedFileName] = useState('');
   const [activeFileId, setActiveFileId] = useState('');
 
   const [recognitionStatus, setRecognitionStatus] = useState('idle');
@@ -526,6 +527,8 @@ export default function App() {
   const [propAccidental, setPropAccidental] = useState('');
   const [propDuration, setPropDuration] = useState(1);
   const [showAddNoteForm, setShowAddNoteForm] = useState(false);
+  const [showProjectTools, setShowProjectTools] = useState(true);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [addPitch, setAddPitch] = useState('C');
   const [addOctave, setAddOctave] = useState(4);
   const [addAccidental, setAddAccidental] = useState('');
@@ -536,9 +539,11 @@ export default function App() {
   const [addPosition, setAddPosition] = useState(0);
 
   const [musicXmlText, setMusicXmlText] = useState('');
-  const [showXmlEditor, setShowXmlEditor] = useState(true);
+  const [showXmlEditor, setShowXmlEditor] = useState(false);
 
   const [exportJob, setExportJob] = useState(null);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
   const [statusBanner, setStatusBanner] = useState('Готово до роботи. Завантажте файл або редагуйте ноти.');
   const [errorBanner, setErrorBanner] = useState('');
   const [busy, setBusy] = useState(false);
@@ -546,6 +551,14 @@ export default function App() {
   const fileInputRef = useRef(null);
   const revisionRef = useRef(1);
   const mutationInFlightRef = useRef(false);
+  const historyScoreIdRef = useRef('');
+
+  function resetHistoryForScore(nextScoreId) {
+    if (historyScoreIdRef.current === nextScoreId) return;
+    historyScoreIdRef.current = nextScoreId;
+    setUndoStack([]);
+    setRedoStack([]);
+  }
 
   useEffect(() => {
     const onHashChange = () => {
@@ -579,6 +592,7 @@ export default function App() {
   }
 
   async function handleOpenSavedScore(item) {
+    resetHistoryForScore(item.scoreId || '');
     setActiveArchiveId(item.id);
     setScoreId(item.scoreId || '');
     setScoreTitle(item.title || 'Збережена партитура');
@@ -892,9 +906,20 @@ export default function App() {
     }
   }
 
+  function handleFileDrop(event) {
+    event.preventDefault();
+    setIsFileDragOver(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      setSelectedFile(file);
+      setSelectedFileName(file.name);
+    }
+  }
+
   async function loadScoreState(targetScoreId, preferredSelectionId = '') {
     const id = targetScoreId || scoreId;
     if (!id) return false;
+    resetHistoryForScore(id);
 
     let notation;
     let content;
@@ -977,6 +1002,53 @@ export default function App() {
     return notation;
   }
 
+  async function createHistoryCheckpoint(description) {
+    return noteflowService.createVersion(scoreId, {
+      expected_revision: revisionRef.current,
+      description: `${description} at revision ${revisionRef.current}`,
+    });
+  }
+
+  function recordHistoryCheckpoint(checkpoint) {
+    setUndoStack((history) => [...history, checkpoint]);
+    setRedoStack([]);
+  }
+
+  async function handleHistoryRestore(direction) {
+    const sourceStack = direction === 'undo' ? undoStack : redoStack;
+    if (!scoreId || sourceStack.length === 0 || mutationInFlightRef.current) return;
+
+    mutationInFlightRef.current = true;
+    setBusy(true);
+    setErrorBanner('');
+    try {
+      const current = await createHistoryCheckpoint(
+        direction === 'undo' ? 'Before undo' : 'Before redo'
+      );
+      const target = sourceStack[sourceStack.length - 1];
+      await noteflowService.restoreVersion(scoreId, target.id, {
+        expected_revision: revisionRef.current,
+      });
+      if (direction === 'undo') {
+        setUndoStack((history) => history.slice(0, -1));
+        setRedoStack((history) => [...history, current]);
+      } else {
+        setRedoStack((history) => history.slice(0, -1));
+        setUndoStack((history) => [...history, current]);
+      }
+      await loadScoreState(scoreId);
+      setStatusBanner(direction === 'undo' ? 'Останню зміну скасовано.' : 'Зміну повторено.');
+    } catch (error) {
+      if (error?.status === 409) {
+        await reloadAfterRevisionConflict(scoreId, selectedElementId);
+      }
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося відновити ревізію.'));
+    } finally {
+      mutationInFlightRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function reloadAfterRevisionConflict(targetScoreId, preferredSelectionId = '') {
     try {
       await loadScoreState(targetScoreId, preferredSelectionId);
@@ -1044,6 +1116,7 @@ export default function App() {
       setScoreId(importedScoreId);
       setActiveArchiveId('');
       await loadScoreState(importedScoreId);
+      setShowProjectTools(false);
       setStatusBanner('Розпізнану партитуру завантажено з backend для редагування.');
     } catch (err) {
       setRecognitionStatus('failed');
@@ -1070,6 +1143,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
+      const historyCheckpoint = await createHistoryCheckpoint('Before adding a note');
       const response = await noteflowService.addNote(scoreId, {
         expected_revision: revisionRef.current,
         measure_number: Number(addMeasureNumber),
@@ -1084,6 +1158,7 @@ export default function App() {
       revisionRef.current = Number(response.revision);
       setRevision(revisionRef.current);
       setMusicXmlText(response.musicxml);
+      recordHistoryCheckpoint(historyCheckpoint);
       await loadScoreState(scoreId, response.element_id);
       setShowAddNoteForm(false);
       setStatusBanner('Нову ноту додано та збережено в поточній ревізії.');
@@ -1111,6 +1186,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
+      const historyCheckpoint = await createHistoryCheckpoint('Before adding a rest');
       const measureNumber = elements.length > 0
         ? Math.max(...elements.map((e) => Number(e.measure_number) || 1))
         : 1;
@@ -1124,6 +1200,7 @@ export default function App() {
       revisionRef.current = Number(response.revision);
       setRevision(revisionRef.current);
       setMusicXmlText(response.musicxml);
+      recordHistoryCheckpoint(historyCheckpoint);
       await loadScoreState(scoreId, response.element_id);
       setStatusBanner('Нову паузу додано та збережено в поточній ревізії.');
     } catch (err) {
@@ -1147,6 +1224,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
+      const historyCheckpoint = await createHistoryCheckpoint('Before deleting an element');
       const response =
         selectedElement?.kind === 'rest'
           ? await noteflowService.deleteRest(scoreId, selectedElementId, revisionRef.current)
@@ -1154,6 +1232,7 @@ export default function App() {
       revisionRef.current = Number(response.revision);
       setRevision(revisionRef.current);
       setMusicXmlText(response.musicxml);
+      recordHistoryCheckpoint(historyCheckpoint);
       await loadScoreState(scoreId);
       setStatusBanner('Вибраний елемент видалено та збережено.');
     } catch (err) {
@@ -1178,6 +1257,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
+      const historyCheckpoint = await createHistoryCheckpoint('Before updating an element');
       const durNum = Number(propDuration) || 1;
       const response = selectedElement.kind === 'rest'
         ? await noteflowService.updateRest(scoreId, selectedElementId, {
@@ -1194,6 +1274,7 @@ export default function App() {
       revisionRef.current = Number(response.revision);
       setRevision(revisionRef.current);
       setMusicXmlText(response.musicxml);
+      recordHistoryCheckpoint(historyCheckpoint);
       await loadScoreState(scoreId, selectedElementId);
       setStatusBanner('Властивості елемента оновлено та збережено.');
     } catch (err) {
@@ -1350,8 +1431,11 @@ export default function App() {
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand-block">
-          <span className="brand-title">NoteFlow Studio · VexFlow</span>
-          <nav className="nav-pills">
+          <button type="button" className="brand-title" onClick={() => navigateTo('/')}>
+            <span className="brand-mark" aria-hidden="true">♫</span>
+            <span>NoteFlow</span>
+          </button>
+          <nav className="nav-pills" aria-label="Основна навігація">
             <button
               type="button"
               className="nav-btn"
@@ -1364,7 +1448,7 @@ export default function App() {
               className={`nav-btn ${route === '/create' ? 'active' : ''}`}
               onClick={() => navigateTo('/create')}
             >
-              Створення й редактор
+              Редактор
             </button>
             <button
               type="button"
@@ -1377,65 +1461,104 @@ export default function App() {
         </div>
 
         <div className="meta-pills">
-          <span className="meta-pill">Ревізія: {revision}</span>
+          {isAuthenticated && activeProjectId && (
+            <span className="meta-project">
+              {projects.find((project) => String(project.id ?? project.project_id ?? '') === activeProjectId)?.title
+                || 'Проєкт'}
+            </span>
+          )}
+          {scoreId && <span className="meta-pill">Ревізія {revision}</span>}
           {isAuthenticated ? (
-            <button type="button" className="btn btn-secondary" onClick={handleLogout}>Вийти</button>
+            <button type="button" className="btn btn-secondary account-action" onClick={handleLogout}>
+              Вийти
+            </button>
           ) : (
-            <>
-              <input
-                className="input"
-                type="text"
-                placeholder="Ім'я"
-                value={authUsername}
-                onChange={(e) => setAuthUsername(e.target.value)}
-              />
-              <input
-                className="input"
-                type="email"
-                placeholder="Email"
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-              />
-              <input
-                className="input"
-                type="password"
-                placeholder="Пароль"
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-              />
-              <button type="button" className="btn btn-secondary" onClick={handleLogin} disabled={busy}>Увійти</button>
-              <button type="button" className="btn btn-primary" onClick={handleRegister} disabled={busy}>Реєстрація</button>
-            </>
+            <div className="account-actions">
+              <span className="guest-indicator">Гостьовий режим</span>
+              <button type="button" className="btn btn-secondary" onClick={() => navigateTo('/login')}>Увійти</button>
+              <button type="button" className="btn btn-primary" onClick={() => navigateTo('/register')}>Реєстрація</button>
+            </div>
           )}
         </div>
       </header>
 
       <div className="action-toolbar">
+        {route === '/create' && (
+          <>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setShowAddNoteForm((visible) => !visible)}
+          disabled={busy || !scoreId}
+          aria-expanded={showAddNoteForm}
+          title="Додати ноту"
+        >
+          <span aria-hidden="true">＋</span> Нота
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={handleAddRest} disabled={busy || !scoreId}>
+          <span aria-hidden="true">𝄽</span> Пауза
+        </button>
+        <span className="toolbar-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="btn btn-icon"
+          onClick={() => handleHistoryRestore('undo')}
+          disabled={busy || undoStack.length === 0}
+          aria-label="Скасувати останню зміну"
+          title="Скасувати останню зміну"
+        >
+          ↶
+        </button>
+        <button
+          type="button"
+          className="btn btn-icon"
+          onClick={() => handleHistoryRestore('redo')}
+          disabled={busy || redoStack.length === 0}
+          aria-label="Повторити зміну"
+          title="Повторити зміну"
+        >
+          ↷
+        </button>
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => setShowAddNoteForm((visible) => !visible)}
-          disabled={busy || !scoreId}
+          onClick={handleDeleteSelected}
+          disabled={busy || !selectedElementId || !scoreId}
+          title="Видалити вибраний елемент"
         >
-          + Нота
+          <span aria-hidden="true">⌫</span> Видалити
         </button>
-        <button type="button" className="btn btn-secondary" onClick={handleAddRest} disabled={busy || !scoreId}>
-          + Пауза
-        </button>
+        <span className="toolbar-spacer" />
         <button
           type="button"
-          className="btn btn-danger"
-          onClick={handleDeleteSelected}
-          disabled={busy || !selectedElementId}
+          className="btn btn-secondary"
+          onClick={handleSaveArchive}
+          disabled={busy || elements.length === 0}
+          title="Зберегти локальну копію в архів"
         >
-          Видалити
+          <span aria-hidden="true">▣</span> Зберегти
         </button>
-        <button type="button" className="btn btn-teal" onClick={handleSaveArchive} disabled={busy}>
-          Зберегти в архів
-        </button>
-        <button type="button" className="btn btn-primary" onClick={handleSaveAndExport} disabled={busy}>
-          Зберегти й експортувати
-        </button>
+        <details className="export-menu">
+          <summary className="btn btn-secondary" aria-label="Експорт партитури" title="Експорт партитури">
+            <span aria-hidden="true">⇩</span> Експорт
+          </summary>
+          <div className="export-menu-items">
+            <button type="button" onClick={() => handleCreateExport('musicxml')} disabled={busy || !scoreId}>
+              MusicXML
+            </button>
+            <button type="button" onClick={() => handleCreateExport('midi')} disabled={busy || !scoreId}>
+              MIDI
+            </button>
+            <button type="button" onClick={() => handleCreateExport('pdf')} disabled={busy || !scoreId}>
+              PDF
+            </button>
+            <button type="button" onClick={handleSaveAndExport} disabled={busy || !scoreId}>
+              Створити ревізію та експорт MusicXML
+            </button>
+          </div>
+        </details>
+          </>
+        )}
       </div>
 
       {errorBanner && (
@@ -1448,7 +1571,7 @@ export default function App() {
       )}
 
       {statusBanner && (
-        <div className="banner banner-info">
+        <div className="banner banner-info" role="status">
           <span>{statusBanner}</span>
         </div>
       )}
@@ -1491,99 +1614,148 @@ export default function App() {
         </section>
       ) : (
         <>
-          <section className="grid-two">
-            <div className="card">
-              <h3>Проєкт</h3>
-              <label className="field-label" htmlFor="project-select">
-                Активний проєкт
-              </label>
-              <select
-                id="project-select"
-                className="input"
-                value={activeProjectId}
-                onChange={handleSelectProject}
-              >
-                <option value="">— Оберіть проєкт —</option>
-                {projects.map((p) => {
-                  const pid = String(p.id ?? p.project_id ?? '');
-                  return (
-                    <option key={pid} value={pid}>
-                      {p.title || p.name || pid}
-                    </option>
-                  );
-                })}
-              </select>
-
-              <form className="inline-form" onSubmit={handleCreateProject}>
-                <input
-                  type="text"
-                  className="input"
-                  value={newProjectTitle}
-                  onChange={(e) => setNewProjectTitle(e.target.value)}
-                  placeholder="Назва нового проєкту"
-                />
-                <button type="submit" className="btn btn-secondary" disabled={busy}>
-                  Створити
-                </button>
-              </form>
-            </div>
-
-            <div className="card">
-              <h3>Завантаження файлу (будь-який формат)</h3>
-              <form className="inline-form" onSubmit={handleUploadFile}>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="input"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                />
-                <button type="submit" className="btn btn-primary" disabled={busy || !selectedFile}>
-                  Завантажити
-                </button>
-              </form>
-
-              <div className="inline-form" style={{ marginTop: 12 }}>
-                <select
-                  className="input"
-                  value={activeFileId}
-                  onChange={(e) => setActiveFileId(e.target.value)}
-                >
-                  <option value="">— Оберіть файл проєкту —</option>
-                  {files.map((f) => {
-                    const fid = String(f.id ?? f.file_id ?? '');
-                    return (
-                      <option key={fid} value={fid}>
-                        {f.original_filename || f.filename || f.name || fid}
-                      </option>
-                    );
-                  })}
-                </select>
-                <button
-                  type="button"
-                  className="btn btn-teal"
-                  disabled={busy || !activeFileId}
-                  onClick={() => handleStartAndPollRecognition(activeFileId)}
-                >
-                  Розпізнати й імпортувати
-                </button>
+          <section className={`project-tools ${showProjectTools ? 'is-open' : ''}`}>
+            <div className="project-tools-heading">
+              <div>
+                <span className="section-eyebrow">ПРОЄКТ І РОЗПІЗНАВАННЯ</span>
+                <h2>{scoreId ? 'Джерело партитури' : 'Почніть із завантаження'}</h2>
               </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowProjectTools((visible) => !visible)}
+                aria-expanded={showProjectTools}
+              >
+                {showProjectTools ? 'Згорнути' : 'Змінити файл'}
+              </button>
             </div>
+
+            {showProjectTools && (
+              <div className="project-tools-content">
+                {isAuthenticated ? (
+                <div className="project-controls">
+                  <label className="field-label" htmlFor="project-select">Проєкт</label>
+                  <div className="project-control-row">
+                    <select
+                      id="project-select"
+                      className="input"
+                      value={activeProjectId}
+                      onChange={handleSelectProject}
+                    >
+                      <option value="">— Оберіть проєкт —</option>
+                      {projects.map((project) => {
+                        const projectId = String(project.id ?? project.project_id ?? '');
+                        return (
+                          <option key={projectId} value={projectId}>
+                            {project.title || project.name || projectId}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <form className="create-project-form" onSubmit={handleCreateProject}>
+                      <input
+                        type="text"
+                        className="input"
+                        value={newProjectTitle}
+                        onChange={(event) => setNewProjectTitle(event.target.value)}
+                        aria-label="Назва нового проєкту"
+                        placeholder="Новий проєкт"
+                      />
+                      <button type="submit" className="btn btn-secondary" disabled={busy}>
+                        Створити
+                      </button>
+                    </form>
+                  </div>
+                </div>
+                ) : (
+                  <p className="guest-project-note">
+                    Гостьовий режим · файли можна розпізнавати без проєкту
+                  </p>
+                )}
+
+                <form
+                  className={`file-upload ${isFileDragOver ? 'is-drag-over' : ''}`}
+                  onSubmit={handleUploadFile}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setIsFileDragOver(true);
+                  }}
+                  onDragLeave={() => setIsFileDragOver(false)}
+                  onDrop={handleFileDrop}
+                >
+                  <div className="file-upload-label">
+                    <span className="upload-icon" aria-hidden="true">↑</span>
+                    <div>
+                      <strong>Завантажити ноти</strong>
+                      <span>Перетягніть файл сюди або виберіть на пристрої</span>
+                    </div>
+                  </div>
+                  <div className="file-upload-controls">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="input"
+                      aria-label="Вибрати файл з нотами"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] || null;
+                        setSelectedFile(file);
+                        setSelectedFileName(file?.name || '');
+                      }}
+                    />
+                    <button type="submit" className="btn btn-secondary" disabled={busy || !selectedFile}>
+                      {busy && selectedFile ? 'Завантаження…' : 'Завантажити'}
+                    </button>
+                  </div>
+                  <p className="selected-file-name">
+                    {selectedFileName
+                      ? `${selectedFileName} · ${selectedFileName.split('.').pop()?.toUpperCase() || 'ФАЙЛ'}`
+                      : 'Файл не вибрано'}
+                  </p>
+                  <div className="recognition-controls">
+                    <select
+                      className="input"
+                      value={activeFileId}
+                      onChange={(event) => setActiveFileId(event.target.value)}
+                      aria-label="Файл проєкту для розпізнавання"
+                    >
+                      <option value="">— Файл проєкту —</option>
+                      {files.map((file) => {
+                        const fileId = String(file.id ?? file.file_id ?? '');
+                        return (
+                          <option key={fileId} value={fileId}>
+                            {file.original_filename || file.filename || file.name || fileId}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || !activeFileId}
+                      onClick={() => handleStartAndPollRecognition(activeFileId)}
+                    >
+                      {busy && recognitionStatus === 'processing' ? 'Розпізнавання…' : 'Розпізнати й відкрити'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </section>
 
-          <section className="editor-layout">
+          <section className={`editor-layout ${selectedElement || showAddNoteForm ? 'has-properties' : ''}`}>
             <div className="card staff-card">
               <div className="staff-header">
-                <h3>Нотний стан (VexFlow)</h3>
+                <div>
+                  <span className="section-eyebrow">НОТНИЙ РЕДАКТОР</span>
+                  <h3>{scoreTitle || 'Нова партитура'}</h3>
+                </div>
                 <div className="badges">
-                  <span className="badge">Елементів: {elements.length}</span>
-                  <span className="badge">
-                    Розпізнавання: {formatRecognitionStatusUk(recognitionStatus)}
+                  <span className="badge">{elements.length} елементів</span>
+                  <span className={`badge recognition-badge recognition-${recognitionStatus}`}>
+                    {formatRecognitionStatusUk(recognitionStatus)}
                   </span>
                 </div>
               </div>
-              <p className="muted-text">
-                Клікніть по ноті, акорду або паузі на нотоносці чи у смужці під ним, щоб відредагувати їх праворуч.
-              </p>
 
               {scoreNotation ? (
                 <ScoreRenderer
@@ -1602,45 +1774,46 @@ export default function App() {
                 />
               )}
 
-              <div className="element-strip">
-                {elements.map((el, idx) => {
-                  const active = el.id === selectedElementId ||
-                    el.tone_ids?.includes(selectedElementId);
-                  const selectionId = el.kind === 'chord'
-                    ? el.tone_ids?.[0] || el.id
-                    : el.id;
-                  const label =
-                    el.kind === 'rest'
-                      ? `#${idx + 1} Пауза`
-                      : el.kind === 'chord'
-                        ? `#${idx + 1} Акорд (${el.notes.map((tone) => (
-                            `${tone.pitch}${tone.octave}${formatAccidentalSymbol(tone.accidental)}`
-                          )).join(' ')})`
-                        : `#${idx + 1} ${el.pitch || 'C'}${el.octave ?? 4}${formatAccidentalSymbol(el.accidental)}`;
-                  return (
-                    <button
-                      key={el.id}
-                      type="button"
-                      className={`chip ${active ? 'chip-active' : ''}`}
-                      onClick={() => selectElement(selectionId)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+              {elements.length > 0 && (
+                <details className="element-navigation">
+                  <summary>
+                    Перейти до елемента
+                    <span>{elements.length} у партитурі</span>
+                  </summary>
+                  <label className="field-label" htmlFor="element-select">Елемент партитури</label>
+                  <select
+                    id="element-select"
+                    className="input"
+                    value={selectedElement?.id || ''}
+                    onChange={(event) => selectElement(event.target.value)}
+                  >
+                    {elements.map((element, index) => {
+                      const label = element.kind === 'rest'
+                        ? `Такт ${element.measure_number} · ${index + 1}. Пауза`
+                        : element.kind === 'chord'
+                          ? `Такт ${element.measure_number} · ${index + 1}. Акорд (${element.notes.map((tone) => (
+                              `${tone.pitch}${tone.octave}${formatAccidentalSymbol(tone.accidental)}`
+                            )).join(' ')})`
+                          : `Такт ${element.measure_number} · ${index + 1}. ${element.pitch || 'C'}${element.octave ?? 4}${formatAccidentalSymbol(element.accidental)}`;
+                      return <option key={element.id} value={element.id}>{label}</option>;
+                    })}
+                  </select>
+                </details>
+              )}
             </div>
 
-            <div className="card props-card">
+            <div className={`card props-card ${selectedElement || showAddNoteForm ? '' : 'is-empty'}`}>
               <div className="props-header">
-                <h3>Властивості елемента</h3>
-                <span className="tag">
-                  {selectedElement?.kind === 'rest'
-                    ? 'ПАУЗА'
-                    : selectedElement?.kind === 'chord'
-                      ? 'АКОРД'
-                      : 'НОТА'}
-                </span>
+                <h3>{showAddNoteForm && !selectedElement ? 'Додати ноту' : 'Властивості'}</h3>
+                {selectedElement && (
+                  <span className="tag">
+                    {selectedElement.kind === 'rest'
+                      ? 'ПАУЗА'
+                      : selectedElement.kind === 'chord'
+                        ? 'АКОРД'
+                        : 'НОТА'}
+                  </span>
+                )}
               </div>
 
               {selectedElement ? (
@@ -1649,8 +1822,9 @@ export default function App() {
 
                   {selectedElement.kind !== 'rest' && (
                     <>
-                      <label className="field-label">Висота (Pitch)</label>
+                      <label className="field-label" htmlFor="property-pitch">Висота</label>
                       <select
+                        id="property-pitch"
                         className="input"
                         value={propPitch}
                         onChange={(e) => setPropPitch(e.target.value)}
@@ -1662,8 +1836,9 @@ export default function App() {
                         ))}
                       </select>
 
-                      <label className="field-label">Октава (Octave)</label>
+                      <label className="field-label" htmlFor="property-octave">Октава</label>
                       <select
+                        id="property-octave"
                         className="input"
                         value={propOctave}
                         onChange={(e) => setPropOctave(Number(e.target.value))}
@@ -1675,8 +1850,9 @@ export default function App() {
                         ))}
                       </select>
 
-                      <label className="field-label">Знак альтерації</label>
+                      <label className="field-label" htmlFor="property-accidental">Альтерація</label>
                       <select
+                        id="property-accidental"
                         className="input"
                         value={propAccidental}
                         onChange={(e) => setPropAccidental(e.target.value)}
@@ -1690,8 +1866,9 @@ export default function App() {
                     </>
                   )}
 
-                  <label className="field-label">Тривалість</label>
+                  <label className="field-label" htmlFor="property-duration">Тривалість</label>
                   <select
+                    id="property-duration"
                     className="input"
                     value={propDuration}
                     onChange={(e) => setPropDuration(Number(e.target.value))}
@@ -1703,12 +1880,12 @@ export default function App() {
                     ))}
                   </select>
 
-                  <button type="submit" className="btn btn-primary" disabled={busy}>
-                    Застосувати зміни
+                  <button type="submit" className="btn btn-primary" disabled={busy || !scoreId}>
+                    {busy ? 'Збереження…' : 'Застосувати зміни'}
                   </button>
                 </form>
               ) : (
-                <p className="muted-text">Оберіть елемент на нотоносці.</p>
+                showAddNoteForm ? null : <p className="muted-text">Виберіть ноту на аркуші, щоб змінити її.</p>
               )}
 
               {showAddNoteForm && (
@@ -1857,41 +2034,26 @@ export default function App() {
             </div>
           </section>
 
-          <section className="card">
-            <div className="staff-header">
-              <h3>MusicXML</h3>
-              <div className="saved-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowXmlEditor((v) => !v)}
-                >
-                  {showXmlEditor ? 'Сховати XML' : 'Показати XML'}
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('musicxml')} disabled={busy || !scoreId}>
-                  MusicXML
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('midi')} disabled={busy || !scoreId}>
-                  MIDI
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={() => handleCreateExport('pdf')} disabled={busy || !scoreId}>
-                  PDF
-                </button>
-              </div>
-            </div>
+          <section className="xml-card">
             {exportJob && (
-              <p className="muted-text">
-                Статус експорту: {formatExportStatusUk(exportJob.status)}
+              <p className="export-status" role="status">
+                Статус експорту {exportJob.format ? `${exportJob.format.toUpperCase()} · ` : ''}
+                {formatExportStatusUk(exportJob.status)}
               </p>
             )}
-            {showXmlEditor && (
+            <details
+              open={showXmlEditor}
+              onToggle={(event) => setShowXmlEditor(event.currentTarget.open)}
+            >
+              <summary>Переглянути MusicXML</summary>
               <textarea
                 className="xml-area"
                 rows={10}
                 value={musicXmlText}
-                onChange={(e) => setMusicXmlText(e.target.value)}
+                onChange={(event) => setMusicXmlText(event.target.value)}
+                aria-label="Вихідний код MusicXML"
               />
-            )}
+            </details>
           </section>
         </>
       )}
