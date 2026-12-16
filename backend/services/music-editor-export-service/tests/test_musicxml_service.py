@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.core.config import settings
 from app.models.score import Score, ScoreVersion
+from app.schemas.score import NotationNote
 from app.services.export_service import ExportService
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
 from app.services.score_service import ScoreService
@@ -118,6 +119,14 @@ def test_build_editable_notation():
     assert notation["diagnostics"]["measure_count"] == 1
     assert notation["diagnostics"]["note_count"] == 1
     assert notation["diagnostics"]["rest_count"] == 1
+
+
+def test_notation_response_preserves_staff_assignment():
+    element = MusicXMLService.build_notation(
+        MusicXMLService.parse(MUSICXML), "score-123", 1
+    )["parts"][0]["measures"][0]["elements"][0]
+    element["staff"] = 2
+    assert NotationNote(**element).model_dump()["staff"] == 2
 
 
 def test_notation_carries_clef_and_signatures_between_measures():

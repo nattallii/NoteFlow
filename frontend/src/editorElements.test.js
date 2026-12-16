@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { getSelectedTone, normalizeElement } from './editorElements.js'
+import { durationFromDivisions, getSelectedTone, normalizeElement, notePropertyChanges } from './editorElements.js'
 
 test('preserves every chord tone and its stable backend tone ID', () => {
   const element = normalizeElement({
@@ -41,4 +41,27 @@ test('keeps octave zero when adapting backend notes for the editor', () => {
   assert.equal(element.octave, 0)
   assert.equal(element.notes[0].octave, 0)
   assert.equal(element.notes[0].accidental, 'flat')
+})
+
+test('converts MusicXML division units to quarter-note durations', () => {
+  assert.equal(durationFromDivisions('6', 4), 1.5)
+  assert.equal(durationFromDivisions('2', 4), 0.5)
+  assert.throws(() => durationFromDivisions('', 4), /Invalid MusicXML duration/)
+})
+
+test('sends only changed properties and preserves a chord tone accidental on pitch edits', () => {
+  const element = normalizeElement({
+    id: 'chord', kind: 'chord', pitch: 'F#4.C5',
+    pitch_accidentals: ['sharp', null], tone_ids: ['sharp', 'plain'],
+    duration: 1.5, type: 'quarter', dotted: true,
+  }, 0)
+  assert.deepEqual(notePropertyChanges(element, 'plain', {
+    pitch: 'C', octave: 5, accidental: '', duration: 1.5,
+  }), {})
+  assert.deepEqual(notePropertyChanges(element, 'sharp', {
+    pitch: 'G', octave: 4, accidental: 'sharp', duration: 1.5,
+  }), { pitch: 'G', accidental: 'sharp' })
+  assert.deepEqual(notePropertyChanges(element, 'sharp', {
+    pitch: 'F', octave: 3, accidental: '', duration: 1,
+  }), { accidental: null, octave: 3, quarter_length: 1 })
 })

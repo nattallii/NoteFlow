@@ -7,12 +7,23 @@ export function durationToType(quarterLength) {
   return '16th';
 }
 
+export function durationFromDivisions(duration, divisions) {
+  const value = Number(duration);
+  const unit = Number(divisions);
+  if (!(value > 0 && unit > 0)) throw new Error('Invalid MusicXML duration or divisions.');
+  return value / unit;
+}
+
 function normalizeTone(raw) {
   const rawPitch = String(raw?.pitch ?? raw?.step ?? 'C').trim();
   const match = /^([A-Ga-g])(##|bb|#|b|--|-|sharp|flat)?(-?\d+)?/i.exec(rawPitch);
   const pitch = (match?.[1] || 'C').toUpperCase();
   const accidentalSuffix = match?.[2] || '';
   let accidental = String(raw?.accidental ?? '');
+  accidental = {
+    '#': 'sharp', b: 'flat', n: 'natural', '♮': 'natural',
+    '##': 'double-sharp', bb: 'double-flat',
+  }[accidental] || accidental;
   if (!accidental) {
     accidental = {
       '#': 'sharp',
@@ -101,4 +112,21 @@ export function getSelectedTone(element, selectedId) {
   return toneIndex >= 0
     ? element.notes?.[toneIndex] || null
     : element.notes?.[0] || null;
+}
+
+export function notePropertyChanges(element, selectedId, properties) {
+  const tone = getSelectedTone(element, selectedId);
+  if (!tone) return {};
+  const changes = {};
+  if (properties.pitch !== tone.pitch) {
+    changes.pitch = properties.pitch;
+    changes.accidental = properties.accidental || null;
+  } else if (properties.accidental !== tone.accidental) {
+    changes.accidental = properties.accidental || null;
+  }
+  if (Number(properties.octave) !== tone.octave) changes.octave = Number(properties.octave);
+  if (Number(properties.duration) !== element.duration) {
+    changes.quarter_length = Number(properties.duration);
+  }
+  return changes;
 }

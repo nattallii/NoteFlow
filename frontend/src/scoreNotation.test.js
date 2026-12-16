@@ -79,13 +79,15 @@ test('maps recognized notes, chords, rests, IDs, and clef to VexFlow input', () 
   ])
 })
 
-test('does not invent notation when a recognition result contains no notes', () => {
+test('renders a score containing only rests', () => {
   const empty = structuredClone(notation)
   empty.parts[0].measures[0].elements = [
     { ...empty.parts[0].measures[0].elements[2] },
   ]
 
-  assert.throws(() => prepareNotation(empty), /no notes or chords/)
+  const prepared = prepareNotation(empty)
+  assert.equal(prepared.noteCount, 0)
+  assert.equal(prepared.parts[0].measures[0].elements[0].kind, 'rest')
 })
 
 test('rejects unsupported durations rather than silently dropping elements', () => {

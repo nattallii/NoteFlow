@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { noteflowService } from './api/noteflowService';
 import { clearToken, getToken, setToken, setGuestToken } from './api/client';
 import VexFlowStaff from './components/VexFlowStaff';
 import ScoreRenderer from './ScoreRenderer';
-import { durationToType, getSelectedTone, normalizeElement } from './editorElements';
+import { durationFromDivisions, durationToType, getSelectedTone, normalizeElement, notePropertyChanges } from './editorElements';
 import { findNextAvailablePosition } from './noteInsertion.js';
 import WelcomePage from './WelcomePage';
 import './App.css';
@@ -268,9 +268,12 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
       const partId = partNode.getAttribute('id') || `${fallbackPart}${pIdx ? `_${pIdx + 1}` : ''}`;
       const measures = Array.from(partNode.querySelectorAll('measure'));
       const measureList = measures.length > 0 ? measures : [partNode];
+      let divisions = 1;
 
       measureList.forEach((measureNode, mIdx) => {
         const mNum = Number(measureNode.getAttribute('number')) || mIdx + 1;
+        const measureDivisions = Number(measureNode.querySelector('attributes > divisions')?.textContent);
+        if (measureDivisions > 0) divisions = measureDivisions;
         const noteNodes = Array.from(measureNode.querySelectorAll('note'));
 
         noteNodes.forEach((noteNode, nIdx) => {
@@ -279,7 +282,7 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
           const durationText = noteNode.querySelector('duration')?.textContent;
           const typeText = noteNode.querySelector('type')?.textContent;
           const dotted = Boolean(noteNode.querySelector('dot'));
-          const duration = Number(durationText) || 1;
+          const duration = durationFromDivisions(durationText, divisions);
 
           if (restNode) {
             elements.push({
@@ -300,7 +303,8 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
           }
 
           const step = (noteNode.querySelector('pitch > step')?.textContent || 'C').toUpperCase();
-          const octave = Number(noteNode.querySelector('pitch > octave')?.textContent) || 4;
+          const octaveText = noteNode.querySelector('pitch > octave')?.textContent;
+          const octave = octaveText == null ? 4 : Number(octaveText);
           const alterText = noteNode.querySelector('pitch > alter')?.textContent;
           const accNodeText = noteNode.querySelector('accidental')?.textContent;
 
@@ -313,6 +317,10 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
             accidental = 'flat';
           } else if (alterText === '0') {
             accidental = 'natural';
+          } else if (alterText === '2') {
+            accidental = 'double-sharp';
+          } else if (alterText === '-2') {
+            accidental = 'double-flat';
           }
 
           const isChord = Boolean(noteNode.querySelector('chord'));
@@ -332,7 +340,7 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
                 : [
                     {
                       pitch: prev.pitch || 'C',
-                      octave: Number(prev.octave) || 4,
+                      octave: Number(prev.octave ?? 4),
                       accidental: prev.accidental || '',
                     },
                   ];
@@ -364,7 +372,8 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
     });
 
     return elements;
-  } catch {
+  } catch (error) {
+    console.error('Could not parse local MusicXML:', error);
     return null;
   }
 }
@@ -549,6 +558,7 @@ export default function App() {
   const revisionRef = useRef(1);
   const mutationInFlightRef = useRef(false);
   const historyScoreIdRef = useRef('');
+  const scoreLoadRef = useRef(0);
 
   function resetHistoryForScore(nextScoreId) {
     if (historyScoreIdRef.current === nextScoreId) return;
@@ -595,6 +605,8 @@ export default function App() {
   }
 
   async function handleOpenSavedScore(item) {
+    if (mutationInFlightRef.current) return;
+    scoreLoadRef.current += 1;
     resetHistoryForScore(item.scoreId || '');
     setActiveArchiveId(item.id);
     setScoreId(item.scoreId || '');
@@ -622,7 +634,9 @@ export default function App() {
 
     setScoreNotation(null);
     setElements(nextElements);
-    setSelectedElementId(nextElements[0]?.tone_ids?.[0] || nextElements[0]?.id || '');
+    const firstId = nextElements[0]?.tone_ids?.[0] || nextElements[0]?.id || '';
+    setSelectedElementId(firstId);
+    if (nextElements[0]) setPropertyValues(nextElements[0], firstId);
     setMusicXmlText(nextXml);
     setStatusBanner(`Відкрито збережену партитуру «${item.title}» для редагування.`);
   }
@@ -669,21 +683,27 @@ export default function App() {
     return [...new Set(voices.length > 0 ? voices : ['1'])];
   }, [addMeasureNumber, addPartId, elements]);
 
-  function selectElement(id) {
-    if (mutationInFlightRef.current) return;
-    setSelectedElementId(id);
-    const element = elements.find((item) => (
-      item.id === id || item.tone_ids?.includes(id)
-    ));
-    if (!element) return;
+  const setPropertyValues = useCallback((element, id) => {
     setPropDuration(Number(element.duration) || 1);
     if (element.kind !== 'rest') {
       const tone = getSelectedTone(element, id);
       setPropPitch(tone?.pitch || element.pitch || 'C');
       setPropOctave(Number(tone?.octave ?? element.octave ?? 4));
-      setPropAccidental(tone?.accidental || element.accidental || '');
+      setPropAccidental(tone?.accidental ?? element.accidental ?? '');
     }
-  }
+  }, []);
+
+  const selectElement = useCallback((id) => {
+    if (mutationInFlightRef.current) return;
+    const element = elements.find((item) => (
+      item.id === id || item.tone_ids?.includes(id)
+    ));
+    const selectedId = element?.kind === 'chord' && element.id === id
+      ? element.tone_ids?.[0] || id
+      : id;
+    setSelectedElementId(element ? selectedId : '');
+    if (element) setPropertyValues(element, selectedId);
+  }, [elements, setPropertyValues]);
 
   async function handleLogin() {
     if (!authEmail.trim() || !authPassword) {
@@ -922,6 +942,7 @@ export default function App() {
   async function loadScoreState(targetScoreId, preferredSelectionId = '') {
     const id = targetScoreId || scoreId;
     if (!id) return false;
+    const loadId = ++scoreLoadRef.current;
     resetHistoryForScore(id);
 
     let notation;
@@ -936,6 +957,7 @@ export default function App() {
     if (Number(notation?.revision) !== Number(content?.revision)) {
       throw new Error('The score changed while it was loading. Please retry.');
     }
+    if (loadId !== scoreLoadRef.current) return false;
 
     const parsedElements = extractElementsFromNotation(notation);
     if (!Array.isArray(parsedElements)) {
@@ -961,24 +983,14 @@ export default function App() {
       element.id === preferredSelectionId ||
       element.tone_ids?.includes(preferredSelectionId)
     ));
-    const selectedId = parsedElements.length === 0
-      ? ''
-      : preferredElement && preferredSelectionId
-        ? preferredSelectionId
-        : parsedElements[0].tone_ids?.[0] || parsedElements[0].id;
+    const selectedId = preferredSelectionId
+      ? (preferredElement ? preferredSelectionId : '')
+      : parsedElements[0]?.tone_ids?.[0] || parsedElements[0]?.id || '';
     const selectedItem = parsedElements.find((element) => (
       element.id === selectedId || element.tone_ids?.includes(selectedId)
     ));
     setSelectedElementId(selectedId);
-    if (selectedItem) {
-      setPropDuration(Number(selectedItem.duration) || 1);
-      if (selectedItem.kind !== 'rest') {
-        const tone = getSelectedTone(selectedItem, selectedId);
-        setPropPitch(tone?.pitch || selectedItem.pitch || 'C');
-        setPropOctave(Number(tone?.octave ?? selectedItem.octave ?? 4));
-        setPropAccidental(tone?.accidental || selectedItem.accidental || '');
-      }
-    }
+    if (selectedItem) setPropertyValues(selectedItem, selectedId);
     const addPart = notation.parts?.find((part) => String(part.id) === addPartId)
       || notation.parts?.[0];
     const addMeasure = addPart?.measures?.find(
@@ -1039,7 +1051,7 @@ export default function App() {
         setRedoStack((history) => history.slice(0, -1));
         setUndoStack((history) => [...history, current]);
       }
-      await loadScoreState(scoreId);
+      await loadScoreState(scoreId, selectedElementId);
       setStatusBanner(direction === 'undo' ? 'Останню зміну скасовано.' : 'Зміну повторено.');
     } catch (error) {
       if (error?.status === 409) {
@@ -1256,23 +1268,25 @@ export default function App() {
     e.preventDefault();
     if (!selectedElement || !scoreId) return;
     if (mutationInFlightRef.current) return;
+    const changes = selectedElement.kind === 'rest'
+      ? (Number(propDuration) === selectedElement.duration ? {} : { quarter_length: Number(propDuration) })
+      : notePropertyChanges(selectedElement, selectedElementId, {
+          pitch: propPitch, octave: propOctave, accidental: propAccidental, duration: propDuration,
+        });
+    if (Object.keys(changes).length === 0) return;
     mutationInFlightRef.current = true;
     setBusy(true);
     setErrorBanner('');
     try {
       const historyCheckpoint = await createHistoryCheckpoint('Before updating an element');
-      const durNum = Number(propDuration) || 1;
       const response = selectedElement.kind === 'rest'
         ? await noteflowService.updateRest(scoreId, selectedElementId, {
             expected_revision: revisionRef.current,
-            quarter_length: durNum,
+            ...changes,
           })
         : await noteflowService.updateNote(scoreId, selectedElementId, {
             expected_revision: revisionRef.current,
-            pitch: propPitch,
-            octave: Number(propOctave),
-            accidental: propAccidental || null,
-            quarter_length: durNum,
+            ...changes,
           });
       revisionRef.current = Number(response.revision);
       setRevision(revisionRef.current);
@@ -1318,7 +1332,7 @@ export default function App() {
       });
       const exp = await noteflowService.createExport(scoreId, { format: 'musicxml' });
       setExportJob(exp);
-      await loadScoreState(scoreId);
+      await loadScoreState(scoreId, selectedElementId);
       setStatusBanner(`Створено версію ${version.version_number} та експорт MusicXML.`);
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Помилка збереження або експорту.'));
@@ -1779,7 +1793,7 @@ export default function App() {
 
               {selectedElement ? (
                 <form onSubmit={handleApplyElementProperties} className="props-form">
-                  <div className="muted-text">Обрано: {selectedElement.id}</div>
+                  <div className="muted-text">Обрано: {selectedElementId}</div>
 
                   {selectedElement.kind !== 'rest' && (
                     <>
@@ -1841,6 +1855,9 @@ export default function App() {
                       value={propDuration}
                       onChange={(e) => setPropDuration(Number(e.target.value))}
                     >
+                      {!DURATIONS.some((duration) => duration.value === propDuration) && (
+                        <option value={propDuration}>{propDuration}</option>
+                      )}
                       {DURATIONS.map((d) => (
                         <option key={d.value} value={d.value}>
                           {d.label}
@@ -2049,6 +2066,7 @@ export default function App() {
                     value={selectedElement?.id || ''}
                     onChange={(event) => selectElement(event.target.value)}
                   >
+                    <option value="">— Виберіть елемент —</option>
                     {elements.map((element, index) => {
                       const label = element.kind === 'rest'
                         ? `Такт ${element.measure_number} · ${index + 1}. Пауза`

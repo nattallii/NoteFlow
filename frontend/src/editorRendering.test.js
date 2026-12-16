@@ -17,11 +17,11 @@ test('the imported-score renderer uses a white, scrollable notation surface', ()
   assert.match(scoreScrollStyles, /overflow:\s*auto/i)
 })
 
-test('the imported-score renderer clears stale SVGs and ignores cancelled renders', () => {
-  assert.match(scoreRenderer, /container\.replaceChildren\(\)/)
+test('the imported-score renderer stages redraws and ignores cancelled renders', () => {
+  assert.match(scoreRenderer, /commitRender\(container, stage\)/)
   assert.match(scoreRenderer, /if \(isCancelled\(\)\) return \[\]/)
   assert.match(scoreRenderer, /if \(cancelled\) return/)
-  assert.match(scoreRenderer, /\[notation, selectedElementId, containerWidth\]/)
+  assert.match(scoreRenderer, /\[notation, containerWidth\]/)
 })
 
 test('both renderers redraw at container width and clean up resize observation', () => {
@@ -29,7 +29,7 @@ test('both renderers redraw at container width and clean up resize observation',
   assert.match(fallbackRenderer, /Math\.max\(minWidth, containerWidth\)/)
   assert.match(fallbackRenderer, /keySignature, containerWidth\]/)
   assert.match(scoreRenderer, /container\.style\.width = ''/)
-  assert.match(fallbackRenderer, /host\.style\.width = ''/)
+  assert.match(fallbackRenderer, /stage\.style\.width = ''/)
   assert.match(resizeHook, /new ResizeObserver/)
   assert.match(resizeHook, /observer\.disconnect\(\)/)
   assert.match(resizeHook, /removeEventListener\('resize', measure\)/)

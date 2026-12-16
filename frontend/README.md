@@ -35,6 +35,10 @@ horizontally when a system needs more room than the screen provides. Errors
 remain visible in dismissible notifications; local archive saves use browser
 storage.
 
+Selecting a notehead or rest highlights its stable score ID without redrawing
+the score; clicking empty notation space clears the selection. Changes are
+applied only after the server confirms the edit and the notation is refreshed.
+
 ## Validation
 
 ```bash

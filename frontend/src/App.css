@@ -622,6 +622,13 @@ textarea:focus-visible {
 
 .score-frame {
   min-width: 0;
+  position: relative;
+}
+
+.score-frame > .error-message {
+  position: absolute;
+  z-index: 1;
+  margin: 12px;
 }
 
 .score-note {
@@ -703,10 +710,8 @@ textarea:focus-visible {
 
 .props-card {
   padding: 14px;
-}
-
-.props-card.is-empty {
-  display: none;
+  height: 190px;
+  overflow: auto;
 }
 
 .props-header {
@@ -1024,10 +1029,6 @@ textarea:focus-visible {
 
   .editor-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .props-card.is-empty {
-    display: none;
   }
 
   .score-scroll {

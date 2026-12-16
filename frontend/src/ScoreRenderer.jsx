@@ -1,13 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { prepareNotation, splitGap } from './scoreNotation'
 import useContainerWidth from './useContainerWidth'
+import { commitRender, createRenderStage, selectAtEvent, showSelection } from './notationInteraction'
 
 const MEASURE_WIDTH = 230
 const STAFF_HEIGHT = 150
 const MEASURES_PER_SYSTEM = 4
 const ACCIDENTALS = new Set(['#', 'b', 'n', '##', 'bb'])
 
-function createTickables(elements, clef, Vex, selectedElementId) {
+function createTickables(elements, clef, Vex) {
   const byVoice = new Map()
   for (const element of elements) {
     if (!byVoice.has(element.voiceId)) byVoice.set(element.voiceId, [])
@@ -30,7 +31,9 @@ function createTickables(elements, clef, Vex, selectedElementId) {
       }
 
       const note = new Vex.StaveNote({
-        keys: element.keys,
+        keys: element.kind === 'rest'
+          ? [clef === 'bass' ? 'd/3' : clef === 'alto' ? 'c/4' : 'b/4']
+          : element.keys,
         duration: element.duration,
         clef,
         autoStem: true,
@@ -44,12 +47,6 @@ function createTickables(elements, clef, Vex, selectedElementId) {
         }
       })
       if (element.dotted) note.addModifier(new Vex.Dot(), 0)
-      if (
-        selectedElementId === element.id ||
-        element.toneIds?.includes(selectedElementId)
-      ) {
-        note.setStyle({ fillStyle: '#6d28d9', strokeStyle: '#6d28d9' })
-      }
       tickables.push(note)
       selectableNotes.push({ element, note })
       cursor = element.offset + element.quarterLength
@@ -58,7 +55,7 @@ function createTickables(elements, clef, Vex, selectedElementId) {
   })
 }
 
-async function drawNotation(container, notation, selectedElementId, containerWidth, isCancelled) {
+async function drawNotation(container, notation, containerWidth, isCancelled) {
   const prepared = prepareNotation(notation)
   const Vex = await import('vexflow/bravura')
   if (isCancelled()) return []
@@ -135,7 +132,6 @@ async function drawNotation(container, notation, selectedElementId, containerWid
             staffElements,
             measure.clef,
             Vex,
-            selectedElementId,
           )
           if (tickableGroups.length === 0) return
           const voices = tickableGroups.map((tickables) => {
@@ -153,6 +149,7 @@ async function drawNotation(container, notation, selectedElementId, containerWid
           voices.forEach((voice) => voice.draw(context, stave))
           tickableGroups.forEach(({ selectableNotes }) => {
             selectableNotes.forEach(({ element, note }) => {
+              note.getSVGElement()?.setAttribute('data-notation-id', element.id)
               const x = note.getAbsoluteX()
               const ys = note.getYs()
               const count = element.keys.length
@@ -161,7 +158,8 @@ async function drawNotation(container, notation, selectedElementId, containerWid
                   id: element.kind === 'chord'
                     ? element.toneIds[index] || element.id
                     : element.id,
-                  x,
+                  groupId: element.id,
+                  x: x + 6,
                   y: ys[index] ?? ys[0] ?? y + 40,
                 })
               }
@@ -175,36 +173,45 @@ async function drawNotation(container, notation, selectedElementId, containerWid
   return hitTargets
 }
 
-export default function ScoreRenderer({ notation, selectedElementId, onSelectElement }) {
+function ScoreRenderer({ notation, selectedElementId, onSelectElement }) {
   const containerRef = useRef(null)
   const errorRef = useRef(null)
   const hitTargetsRef = useRef([])
+  const selectedRef = useRef(selectedElementId)
   const containerWidth = useContainerWidth(containerRef)
+
+  useEffect(() => {
+    selectedRef.current = selectedElementId
+    showSelection(containerRef.current, hitTargetsRef.current, selectedElementId)
+  }, [selectedElementId])
 
   useEffect(() => {
     const container = containerRef.current
     const errorElement = errorRef.current
     if (!container || !errorElement || !notation) return
-    container.replaceChildren()
-    hitTargetsRef.current = []
     errorElement.hidden = true
     errorElement.textContent = ''
     let cancelled = false
     async function render() {
       try {
-        const hitTargets = await drawNotation(
-          container,
-          notation,
-          selectedElementId,
-          containerWidth,
-          () => cancelled,
-        )
-        if (cancelled) return
-        hitTargetsRef.current = hitTargets
+        const stage = createRenderStage()
+        try {
+          const hitTargets = await drawNotation(
+            stage, notation, containerWidth, () => cancelled,
+          )
+          if (cancelled) return
+          commitRender(container, stage)
+          container.style.visibility = ''
+          hitTargetsRef.current = hitTargets
+          showSelection(container, hitTargets, selectedRef.current)
+        } finally {
+          stage.remove()
+        }
+
       } catch (error) {
         if (cancelled) return
         console.error('Could not render score notation:', error)
-        container.replaceChildren()
+        container.style.visibility = 'hidden'
         errorElement.textContent = error instanceof Error
           ? error.message
           : 'The score could not be rendered.'
@@ -214,31 +221,11 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
     void render()
     return () => {
       cancelled = true
-      container.replaceChildren()
     }
-  }, [notation, selectedElementId, containerWidth])
+  }, [notation, containerWidth])
 
   function handleCanvasClick(event) {
-    if (!onSelectElement) return
-    const svg = containerRef.current?.querySelector('svg')
-    if (!svg) return
-    const bounds = svg.getBoundingClientRect()
-    const width = svg.viewBox?.baseVal?.width || bounds.width || 1
-    const height = svg.viewBox?.baseVal?.height || bounds.height || 1
-    const scaleX = width / (bounds.width || 1)
-    const scaleY = height / (bounds.height || 1)
-    const x = (event.clientX - bounds.left) * scaleX
-    const y = (event.clientY - bounds.top) * scaleY
-    let closest = null
-    let closestDistance = Infinity
-    for (const target of hitTargetsRef.current) {
-      const distance = Math.hypot(target.x - x, (target.y - y) * 0.8)
-      if (distance < closestDistance) {
-        closestDistance = distance
-        closest = target
-      }
-    }
-    if (closest && closestDistance <= 36) onSelectElement(closest.id)
+    selectAtEvent(event, containerRef.current, hitTargetsRef.current, onSelectElement)
   }
 
   return (
@@ -257,3 +244,5 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
     </div>
   )
 }
+
+export default memo(ScoreRenderer)

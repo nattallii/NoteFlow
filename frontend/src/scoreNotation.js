@@ -189,10 +189,6 @@ export function prepareNotation(notation) {
     }
   })
 
-  if (noteCount === 0) {
-    throw new Error('Recognition produced no notes or chords to display.')
-  }
-
   return { ...notation, parts, noteCount }
 }
 

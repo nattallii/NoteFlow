@@ -95,6 +95,7 @@ class NotationNote(BaseModel):
     measure_number: int
     part_id: str
     voice_id: str | None = None
+    staff: int = Field(default=1, ge=1)
 
 
 class NotationMeasure(BaseModel):
