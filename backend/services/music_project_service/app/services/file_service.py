@@ -19,9 +19,8 @@ class FileService:
         self.repo = FileRepository(db)
         self.storage = storage
 
-    async def upload(self, project_id: UUID, user_id: int, upload: UploadFile) -> UploadedFile:
-        project = await self.repo.project_owned(project_id, user_id)
-        if project is None:
+    async def upload(self, project_id: UUID | None, user_id: int, upload: UploadFile) -> UploadedFile:
+        if project_id is not None and await self.repo.project_owned(project_id, user_id) is None:
             raise not_found("Project")
         data, mime_type, extension, page_count = await validate_upload(upload)
         storage_filename, storage_path = build_storage_filename(extension)
@@ -29,7 +28,8 @@ class FileService:
         self.storage.upload(object_name, data, mime_type)
         try:
             uploaded = await self.repo.add(UploadedFile(
-                project_id=project.id,
+                project_id=project_id,
+                user_id=user_id if project_id is None else None,
                 original_filename=(upload.filename or "unnamed")[:255],
                 storage_filename=storage_filename,
                 storage_path=object_name,
@@ -41,7 +41,7 @@ class FileService:
             logger.info(json.dumps({
                 "event": "sheet_music_uploaded",
                 "file_id": str(uploaded.id),
-                "project_id": str(project.id),
+                "project_id": str(project_id) if project_id else None,
                 "file_size": uploaded.file_size,
                 "page_count": uploaded.page_count,
             }))

@@ -31,8 +31,6 @@ async def create_recognition(
     if principal["kind"] == "guest":
         task = await RecognitionService(db).create_guest(payload.file_id, principal["guest_session_id"])
     else:
-        if payload.project_id is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "project_id is required")
         task = await RecognitionService(db).create(payload.project_id, payload.file_id, principal["user_id"])
     process_recognition_task.delay(str(task.id))
     return task

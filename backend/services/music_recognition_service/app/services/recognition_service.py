@@ -36,7 +36,7 @@ class RecognitionService:
         )
         return await self.repo.add(task)
 
-    async def create(self, project_id: uuid.UUID, file_id: uuid.UUID, user_id: int) -> RecognitionTask:
+    async def create(self, project_id: uuid.UUID | None, file_id: uuid.UUID, user_id: int) -> RecognitionTask:
         try:
             metadata = await self.project_client.get_file(project_id, file_id, user_id)
         except MusicProjectClientError as exc:

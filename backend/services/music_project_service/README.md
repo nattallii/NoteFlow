@@ -59,6 +59,7 @@ matching values for the SeaweedFS container. SeaweedFS is available at
 - `PATCH /api/v1/projects/{project_id}`
 - `DELETE /api/v1/projects/{project_id}`
 - `POST /api/v1/projects/{project_id}/files`
+- `POST /api/v1/files` (authenticated, project-free upload)
 - `GET /api/v1/projects/{project_id}/files`
 - `GET /api/v1/files/{file_id}`
 - `GET /api/v1/files/{file_id}/download`
@@ -80,6 +81,11 @@ curl -H "Authorization: Bearer $TOKEN" \
 ```
 
 ## Recognition integration
+
+The editor can upload directly to `POST /api/v1/files` and submit its `id` to
+the Recognition Service's `POST /api/v1/recognition` without a `project_id`.
+Standalone files remain accessible only to their owning user. Apply the latest
+Alembic migration before deploying this workflow.
 
 Recognition requests are dispatched to the Music Recognition Service using the
 internal API key. `GET /api/v1/recognition/{request_id}` synchronizes the

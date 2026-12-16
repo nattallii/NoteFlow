@@ -12,7 +12,7 @@ class RecognitionClient:
     def __init__(self, authorization: str | None):
         self.authorization = authorization
 
-    async def get_completed_result(self, recognition_id: str) -> tuple[str, str, str]:
+    async def get_completed_result(self, recognition_id: str) -> tuple[str, str | None, str]:
         headers = {"X-Internal-API-Key": settings.INTERNAL_API_KEY}
         if self.authorization:
             headers["Authorization"] = self.authorization
@@ -63,7 +63,7 @@ class RecognitionClient:
                 if "musicxml" not in content_type and not download_response.content.strip().startswith(b"<?xml"):
                     raise RecognitionClientError("Recognition response is not MusicXML")
                 musicxml = download_response.text
-                return musicxml, str(task["project_id"]), str(result["id"])
+                return musicxml, str(task["project_id"]) if task.get("project_id") else None, str(result["id"])
             except httpx.TimeoutException as exc:
                 raise RecognitionClientError("Recognition service request timed out") from exc
             except httpx.RequestError as exc:

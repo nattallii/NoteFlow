@@ -1,6 +1,5 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 let accessToken = null;
-let guestToken = null;
 
 export const getToken = () => {
   return accessToken;
@@ -14,17 +13,11 @@ export const setToken = (token) => {
 
 export const clearToken = () => {
   accessToken = null;
-  guestToken = null;
 };
-
-export const setGuestToken = (token) => {
-  guestToken = token || null;
-};
-export const getGuestToken = () => guestToken;
 
 export async function downloadApiFile(url, filename) {
   const headers = {};
-  const token = getToken() || guestToken;
+  const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')}${url}`, {
     headers,
@@ -63,10 +56,6 @@ async function rawFetch(url, options = {}) {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  if (!token && guestToken) {
-    headers['Authorization'] = `Bearer ${guestToken}`;
-  }
-
   if (!(options.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }

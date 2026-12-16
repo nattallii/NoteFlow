@@ -40,13 +40,8 @@ const features = [
   },
   {
     icon: 'library',
-    title: 'Project management',
-    description: 'Keep projects and their source files together in your account.',
-  },
-  {
-    icon: 'guest',
-    title: 'Guest access',
-    description: 'Try recognition, editing, and exporting without creating an account.',
+    title: 'Your saved scores',
+    description: 'Keep your scores in your account and return to them later.',
   },
 ];
 
@@ -57,7 +52,6 @@ function Icon({ name, className = '' }) {
     export: <><path d="M12 15V3" /><path d="m7 8 5-5 5 5" /><path d="M5 13v6h14v-6" /></>,
     scan: <><path d="M4 8V5a1 1 0 0 1 1-1h3" /><path d="M16 4h3a1 1 0 0 1 1 1v3" /><path d="M20 16v3a1 1 0 0 1-1 1h-3" /><path d="M8 20H5a1 1 0 0 1-1-1v-3" /><path d="M7 12h10" /><path d="M9 9v6m6-6v6" /></>,
     library: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 1 4 16.5Z" /><path d="M4 16.5A2.5 2.5 0 0 1 6.5 14H20" /><path d="M8 7h8m-8 3h6" /></>,
-    guest: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /><path d="m17 5 2 2 3-3" /></>,
   };
 
   return (
@@ -196,7 +190,7 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
               </button>
               <a className="landing-button landing-button-outline" href="#features">Explore NoteFlow <span aria-hidden="true">↓</span></a>
             </div>
-            <div className="hero-trust"><span className="trust-check">✓</span> Try it free — no account needed</div>
+            <div className="hero-trust"><span className="trust-check">✓</span> Create an account to start recognizing</div>
           </div>
           <ScoreIllustration />
         </div>

@@ -4,14 +4,12 @@ import hmac
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile, File, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.schemas.file import UploadedFileOut
 from app.services.file_service import FileService
 from app.services.storage_service import StorageService
-from app.models.project import MusicProject
 from app.models.uploaded_file import UploadedFile
 from app.models.guest_uploaded_file import GuestUploadedFile
 from app.core.security import get_current_principal
@@ -77,6 +75,15 @@ async def upload_file(
     return await FileService(db, StorageService()).upload(project_id, user_id, upload)
 
 
+@router.post("/files", response_model=UploadedFileOut, status_code=status.HTTP_201_CREATED)
+async def upload_standalone_file(
+    upload: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    return await FileService(db, StorageService()).upload(None, user_id, upload)
+
+
 @router.get("/projects/{project_id}/files", response_model=list[UploadedFileOut])
 async def list_project_files(
     project_id: UUID,
@@ -125,25 +132,16 @@ async def delete_file(
 )
 async def get_file_internal(
     file_id: UUID,
-    project_id: UUID,
     user_id: int,
+    project_id: UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(UploadedFile)
-        .join(MusicProject, UploadedFile.project_id == MusicProject.id)
-        .where(
-            UploadedFile.id == file_id,
-            MusicProject.id == project_id,
-            MusicProject.user_id == user_id,
-        )
-    )
-    uploaded = result.scalar_one_or_none()
-    if uploaded is None:
+    uploaded = await FileService(db, StorageService()).repo.get_owned(file_id, user_id)
+    if uploaded is None or uploaded.project_id != project_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
     return {
         "id": str(uploaded.id),
-        "project_id": str(uploaded.project_id),
+        "project_id": str(uploaded.project_id) if uploaded.project_id else None,
         "original_filename": uploaded.original_filename,
         "storage_filename": uploaded.storage_filename,
         "storage_path": uploaded.storage_path,
@@ -160,11 +158,11 @@ async def get_file_internal(
 )
 async def download_file_internal(
     file_id: UUID,
-    project_id: UUID,
     user_id: int,
+    project_id: UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    metadata = await get_file_internal(file_id, project_id, user_id, db)
+    metadata = await get_file_internal(file_id, user_id, project_id, db)
     uploaded = await db.get(UploadedFile, file_id)
     data, _ = StorageService().download(uploaded.storage_path)
     return Response(

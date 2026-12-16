@@ -154,9 +154,7 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-.meta-pill,
-.meta-project,
-.guest-indicator {
+.meta-pill {
   padding: 5px 9px;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -165,14 +163,6 @@ textarea:focus-visible {
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-.meta-project {
-  overflow: hidden;
-  max-width: 180px;
-  border-color: transparent;
-  background: transparent;
-  text-overflow: ellipsis;
 }
 
 .account-actions {
@@ -357,8 +347,7 @@ textarea:focus-visible {
   font-size: 17px;
 }
 
-.card,
-.project-tools {
+.card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-card);
@@ -376,23 +365,11 @@ textarea:focus-visible {
   font-weight: 650;
 }
 
-.project-tools {
-  overflow: visible;
-  padding: 13px 15px;
-}
-
-.project-tools-heading,
 .staff-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.project-tools-heading h2 {
-  margin: 3px 0 0;
-  font-size: 14px;
-  letter-spacing: -0.015em;
 }
 
 .section-eyebrow {
@@ -402,16 +379,6 @@ textarea:focus-visible {
   letter-spacing: 0.12em;
 }
 
-.project-tools-content {
-  display: grid;
-  grid-template-columns: minmax(260px, 0.85fr) minmax(360px, 1.15fr);
-  gap: 18px;
-  margin-top: 13px;
-  padding-top: 13px;
-  border-top: 1px solid var(--border);
-}
-
-.project-controls,
 .file-upload {
   min-width: 0;
 }
@@ -424,25 +391,15 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
-.project-control-row,
-.create-project-form,
-.file-upload-controls,
-.recognition-controls {
+.file-upload-controls {
   display: flex;
   align-items: center;
   gap: 7px;
 }
 
-.project-control-row > .input,
-.create-project-form,
-.recognition-controls > .input,
 .file-upload-controls > .input {
   min-width: 0;
   flex: 1;
-}
-
-.create-project-form > .input {
-  min-width: 80px;
 }
 
 .input {
@@ -486,64 +443,23 @@ textarea:focus-visible {
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.file-upload.is-drag-over {
-  border-color: var(--accent);
-  background: rgba(146, 120, 245, 0.08);
-}
-
-.file-upload-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.upload-icon {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: #7354e8;
-  font-size: 18px;
-}
-
-.file-upload-label strong,
-.file-upload-label div > span {
-  display: block;
-}
-
-.file-upload-label strong {
-  color: #22213a;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.file-upload-label div > span {
-  margin-top: 1px;
-  color: var(--text-muted);
-  font-size: 10px;
-}
-
-.selected-file-name {
+.selected-file-name,
+.file-error {
   overflow: hidden;
-  margin: -2px 0 0 37px;
+  margin: 0;
   color: #727187;
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.recognition-controls {
-  padding-top: 7px;
-  border-top: 1px solid #e9e7f1;
+.file-error {
+  color: #a63244;
+  white-space: normal;
 }
 
-.guest-project-note {
-  align-self: center;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
+.props-card.is-empty {
+  display: none;
 }
 
 .editor-layout {
@@ -951,10 +867,6 @@ textarea:focus-visible {
 }
 
 @media (max-width: 900px) {
-  .project-tools-content {
-    grid-template-columns: 1fr;
-  }
-
   .editor-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1014,19 +926,6 @@ textarea:focus-visible {
     height: 0;
   }
 
-  .project-tools {
-    padding: 11px;
-  }
-
-  .project-control-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .create-project-form {
-    width: 100%;
-  }
-
   .editor-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1053,10 +952,6 @@ textarea:focus-visible {
     gap: 5px;
   }
 
-  .guest-indicator {
-    margin-right: auto;
-  }
-
   .action-toolbar .btn {
     padding-right: 8px;
     padding-left: 8px;
@@ -1066,20 +961,12 @@ textarea:focus-visible {
     display: none;
   }
 
-  .project-tools-heading {
-    align-items: flex-start;
-  }
-
-  .project-tools-heading .btn {
-    flex-shrink: 0;
-  }
-
-  .recognition-controls {
+  .file-upload-controls {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .recognition-controls .btn {
+  .file-upload-controls .btn {
     width: 100%;
   }
 

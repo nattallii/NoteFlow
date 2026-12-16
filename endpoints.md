@@ -211,7 +211,7 @@ Project schema: `{id: UUID, title: string, description: string|null, created_at:
 datetime, updated_at: datetime}`. Project create requires `title` (1–255
 characters) and optional `description` (up to 10,000 characters); update
 accepts either field optionally. File metadata schema:
-`{id: UUID, project_id: UUID, original_filename: string,
+`{id: UUID, project_id: UUID|null, original_filename: string,
 storage_filename: string, mime_type: string, file_extension: string,
 file_size: integer, page_count: integer|null, uploaded_at: datetime}`.
 Project recognition request schema:
@@ -276,6 +276,13 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 - **Example response:** `{"id":"25cab133-2588-4423-9e80-fd9c73668791","project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","original_filename":"score.pdf","storage_filename":"a9c8f73a22cc4d98aaf01f826416b987.pdf","mime_type":"application/pdf","file_extension":".pdf","file_size":184220,"page_count":3,"uploaded_at":"2026-01-02T03:04:05Z"}`.
 - **Errors:** `401`; `404` project missing/not owned; `400` empty/corrupt image or invalid/empty-page PDF; `413` too large or excessive PDF pages; `415` unsupported extension or mismatched file signature; `422` invalid project UUID; `503` object-storage failure.
 
+#### `POST /api/v1/files`
+
+- **Purpose / frontend:** upload an account-owned sheet-music file without creating a project.
+- **Auth / body:** access JWT or access cookie; multipart file field `upload`. The same formats and validation limits as the project upload apply.
+- **Success:** `201`, `UploadedFileOut` with `project_id: null`.
+- **Errors:** `401`, `400`, `413`, `415`, or `503` as for project uploads.
+
 #### `GET /api/v1/projects/{project_id}/files`
 
 - **Purpose / frontend:** list uploaded files belonging to a project.
@@ -315,7 +322,7 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 #### `GET /api/v1/internal/files/{file_id}`
 
 - **Purpose / frontend:** internal metadata lookup used by Recognition; not a browser endpoint.
-- **Auth / parameters:** `X-Internal-Api-Key`; required query parameters `project_id: UUID` and `user_id: integer`; `file_id: UUID` path parameter.
+- **Auth / parameters:** `X-Internal-Api-Key`; required `user_id: integer`; `project_id: UUID` must be supplied for project files and omitted for standalone files; `file_id: UUID` path parameter.
 - **Example request body:** none.
 - **Success:** `200` JSON with `id`, `project_id`, `original_filename`, `storage_filename`, `storage_path`, `mime_type`, `file_extension`, `file_size`, and `page_count`.
 - **Example response:** `{"id":"25cab133-2588-4423-9e80-fd9c73668791","project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","original_filename":"score.pdf","storage_filename":"a9c8f73a22cc4d98aaf01f826416b987.pdf","storage_path":"projects/39cfbaf1421144ce9d22ea58c0424a0f/a9c8f73a22cc4d98aaf01f826416b987.pdf","mime_type":"application/pdf","file_extension":".pdf","file_size":184220,"page_count":3}`.
@@ -324,7 +331,7 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 #### `GET /api/v1/internal/files/{file_id}/download`
 
 - **Purpose / frontend:** internal original-file download used by Recognition worker; never call from browser.
-- **Auth / parameters:** `X-Internal-Api-Key`; required query `project_id: UUID`, `user_id: integer`; `file_id: UUID`.
+- **Auth / parameters:** `X-Internal-Api-Key`; required `user_id: integer`; `project_id: UUID` must be supplied for project files and omitted for standalone files; `file_id: UUID`.
 - **Example request body:** none.
 - **Success:** `200` binary file; stored MIME type and original filename in `Content-Disposition`.
 - **Example response:** raw uploaded PDF/image bytes.
@@ -332,7 +339,7 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 
 #### `POST /api/v1/files/{file_id}/recognition`
 
-- **Purpose / frontend:** create a project-side recognition request and dispatch an internal Recognition task.
+- **Purpose / frontend:** create a project-side recognition request for a project file and dispatch an internal Recognition task. Standalone files use the Recognition Service endpoint directly.
 - **Auth / parameters:** access JWT; `file_id: UUID`.
 - **Example request body:** none.
 - **Success:** `201`, project `RecognitionRequestOut`.
@@ -351,7 +358,7 @@ error_message: string|null, created_at: datetime, updated_at: datetime}`.
 ### 5.3 Music Recognition Service
 
 Recognition task schema:
-`{id: UUID, project_id: UUID, file_id: UUID, status:
+`{id: UUID, project_id: UUID|null, file_id: UUID, status:
 "pending"|"processing"|"completed"|"failed", error_message: string|null,
 processing_started_at: datetime|null, processing_completed_at: datetime|null,
 processing_duration: number|null, created_at: datetime, updated_at: datetime}`.
@@ -368,7 +375,7 @@ invalid_duration_count: integer, page_count: integer}, created_at: datetime}`.
 
 - **Purpose / frontend:** create and enqueue a task directly. Use the Project Service endpoint in a full project workflow if you also need its project-side request record.
 - **Auth / parameters:** access JWT; no path/query parameters.
-- **Headers / body:** JSON `{"project_id":"<UUID>","file_id":"<UUID>"}`.
+- **Headers / body:** JSON `{"file_id":"<UUID>"}` for standalone uploads; include `project_id` for project files.
 - **Example request body:** `{"project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","file_id":"25cab133-2588-4423-9e80-fd9c73668791"}`.
 - **Success:** `201`, `RecognitionTaskOut`; Celery task is enqueued.
 - **Example response:** `{"id":"0e4b7991-4787-48f0-ac78-6be55e820071","project_id":"7e49ef48-963a-4a53-b51a-5391e18e792d","file_id":"25cab133-2588-4423-9e80-fd9c73668791","status":"pending","error_message":null,"processing_started_at":null,"processing_completed_at":null,"processing_duration":null,"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}`.

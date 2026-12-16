@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -38,8 +38,14 @@ class FileRepository:
     async def get_owned(self, file_id: UUID, user_id: int) -> UploadedFile | None:
         result = await self.db.execute(
             select(UploadedFile)
-            .join(MusicProject, UploadedFile.project_id == MusicProject.id)
-            .where(UploadedFile.id == file_id, MusicProject.user_id == user_id)
+            .outerjoin(MusicProject, UploadedFile.project_id == MusicProject.id)
+            .where(
+                UploadedFile.id == file_id,
+                or_(
+                    and_(UploadedFile.project_id.is_(None), UploadedFile.user_id == user_id),
+                    MusicProject.user_id == user_id,
+                ),
+            )
         )
         return result.scalar_one_or_none()
 

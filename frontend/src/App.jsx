@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { noteflowService } from './api/noteflowService';
-import { clearToken, getToken, setToken, setGuestToken } from './api/client';
+import { clearToken, getToken, setToken } from './api/client';
 import VexFlowStaff from './components/VexFlowStaff';
 import ScoreRenderer from './ScoreRenderer';
 import { durationFromDivisions, durationToType, getSelectedTone, normalizeElement, notePropertyChanges } from './editorElements';
 import { findNextAvailablePosition } from './noteInsertion.js';
 import WelcomePage from './WelcomePage';
+import { MAX_UPLOAD_SIZE_BYTES, validateUpload } from './uploadValidation';
 import './App.css';
 
 const SAVED_SCORES_STORAGE_KEY = 'noteflow_saved_scores_v1';
@@ -118,10 +119,10 @@ function localizeSystemMessage(rawMessage, fallbackUk = 'Сталася поми
     return 'Розпізнавання ще не завершено. Зачекайте завершення задачі перед імпортом.';
   }
   if (low.includes('field required') || low.includes('unprocessable')) {
-    return 'Не заповнено обов’язкове поле запиту на сервері. Перевірте обраний проєкт або файл.';
+    return 'Не заповнено обов’язкове поле запиту на сервері. Перевірте обраний файл.';
   }
   if (low.includes('active recognition task already exists')) {
-    return 'Для цього файлу вже запущено активне завдання розпізнавання. Зачекайте його завершення або створіть новий проєкт.';
+    return 'Для цього файлу вже запущено активне завдання розпізнавання. Зачекайте його завершення.';
   }
   if (low.includes('not found')) {
     return 'Запитаний ресурс або файл не знайдено на сервері.';
@@ -503,15 +504,10 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authUsername, setAuthUsername] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getToken()));
-  const [guestSessionId, setGuestSessionId] = useState('');
-
-  const [projects, setProjects] = useState([]);
-  const [activeProjectId, setActiveProjectId] = useState('');
-  const [newProjectTitle, setNewProjectTitle] = useState('Новий проєкт партитури');
-  const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [selectedFileName, setSelectedFileName] = useState('');
-  const [activeFileId, setActiveFileId] = useState('');
+  const [fileError, setFileError] = useState('');
+  const [recognitionId, setRecognitionId] = useState('');
+  const [serverScores, setServerScores] = useState([]);
 
   const [recognitionStatus, setRecognitionStatus] = useState('idle');
   const [scoreId, setScoreId] = useState('');
@@ -520,6 +516,10 @@ export default function App() {
   const [revision, setRevision] = useState(1);
 
   const [savedScores, setSavedScores] = useState(() => getSavedScores());
+  const visibleSavedScores = isAuthenticated
+    ? savedScores.filter((item) => !item.scoreId || serverScores.some((score) => score.id === item.scoreId))
+    : [];
+  const savedScoreCount = serverScores.length + visibleSavedScores.filter((item) => !item.scoreId).length;
 
   const [elements, setElements] = useState([]);
   const [scoreNotation, setScoreNotation] = useState(null);
@@ -533,8 +533,6 @@ export default function App() {
   const [propAccidental, setPropAccidental] = useState('');
   const [propDuration, setPropDuration] = useState(1);
   const [showAddNoteForm, setShowAddNoteForm] = useState(false);
-  const [showProjectTools, setShowProjectTools] = useState(true);
-  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [addPitch, setAddPitch] = useState('C');
   const [addOctave, setAddOctave] = useState(4);
   const [addAccidental, setAddAccidental] = useState('');
@@ -554,7 +552,6 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const fileInputRef = useRef(null);
   const revisionRef = useRef(1);
   const mutationInFlightRef = useRef(false);
   const historyScoreIdRef = useRef('');
@@ -584,7 +581,7 @@ export default function App() {
   function navigateTo(nextRoute) {
     const normalized =
       ['/create', '/saved', '/login', '/register'].includes(nextRoute) ? nextRoute : '/';
-    window.location.hash = `#${normalized}`;
+    window.history.pushState(null, '', `#${normalized}`);
     setRoute(normalized);
   }
 
@@ -603,6 +600,16 @@ export default function App() {
     setSavedScores(updated);
     return updated;
   }
+
+  const setPropertyValues = useCallback((element, id) => {
+    setPropDuration(Number(element.duration) || 1);
+    if (element.kind !== 'rest') {
+      const tone = getSelectedTone(element, id);
+      setPropPitch(tone?.pitch || element.pitch || 'C');
+      setPropOctave(Number(tone?.octave ?? element.octave ?? 4));
+      setPropAccidental(tone?.accidental ?? element.accidental ?? '');
+    }
+  }, []);
 
   async function handleOpenSavedScore(item) {
     if (mutationInFlightRef.current) return;
@@ -683,16 +690,6 @@ export default function App() {
     return [...new Set(voices.length > 0 ? voices : ['1'])];
   }, [addMeasureNumber, addPartId, elements]);
 
-  const setPropertyValues = useCallback((element, id) => {
-    setPropDuration(Number(element.duration) || 1);
-    if (element.kind !== 'rest') {
-      const tone = getSelectedTone(element, id);
-      setPropPitch(tone?.pitch || element.pitch || 'C');
-      setPropOctave(Number(tone?.octave ?? element.octave ?? 4));
-      setPropAccidental(tone?.accidental ?? element.accidental ?? '');
-    }
-  }, []);
-
   const selectElement = useCallback((id) => {
     if (mutationInFlightRef.current) return;
     const element = elements.find((item) => (
@@ -723,8 +720,6 @@ export default function App() {
       });
       setToken(tokens.access_token);
       setIsAuthenticated(true);
-      const list = await noteflowService.listProjects();
-      setProjects(Array.isArray(list) ? list : []);
       setStatusBanner('Вхід виконано.');
       navigateTo('/create');
     } catch (err) {
@@ -754,8 +749,6 @@ export default function App() {
       setToken(tokens.access_token);
       setIsAuthenticated(true);
       setStatusBanner('Акаунт створено, вхід виконано.');
-      const list = await noteflowService.listProjects();
-      setProjects(Array.isArray(list) ? list : []);
       navigateTo('/create');
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося зареєструватися.'));
@@ -767,14 +760,23 @@ export default function App() {
   async function handleLogout() {
     try {
       await noteflowService.logout();
-    } catch {
-      // Clear the local mode state even if logout request fails.
+    } catch (error) {
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося завершити сеанс на сервері.'));
+      return;
     }
     clearToken();
     setIsAuthenticated(false);
-    setProjects([]);
-    setFiles([]);
-    setActiveProjectId('');
+    setServerScores([]);
+    setScoreId('');
+    setActiveArchiveId('');
+    setElements([]);
+    setScoreNotation(null);
+    setMusicXmlText('');
+    setSelectedElementId('');
+    setSelectedFile(null);
+    setFileError('');
+    setRecognitionId('');
+    setRecognitionStatus('idle');
     setStatusBanner('Вихід виконано.');
   }
 
@@ -783,161 +785,24 @@ export default function App() {
     let mounted = true;
     (async () => {
       try {
-        try {
-          const account = await noteflowService.getCurrentAccount();
-          if (!mounted) return;
-          if (account.authenticated) {
-            setIsAuthenticated(true);
-          } else {
-            setIsAuthenticated(false);
-            if (account.guest_session_id) {
-              setGuestSessionId(account.guest_session_id);
-              setStatusBanner('Guest session restored.');
-              return;
-            }
-            const guest = await noteflowService.createGuestSession();
-            if (!mounted) return;
-            setGuestToken(guest.guest_token);
-            setGuestSessionId(guest.guest_session_id);
-            setStatusBanner('Guest mode ready. Upload and convert without an account.');
-            return;
-          }
-        } catch (err) {
-          if (err?.status !== 401) throw err;
-          if (!mounted) return;
-          setIsAuthenticated(false);
-          const guest = await noteflowService.createGuestSession();
-          setGuestToken(guest.guest_token);
-          setGuestSessionId(guest.guest_session_id);
-          setStatusBanner('Guest mode ready. Upload and convert without an account.');
-          return;
-        }
-        const list = await noteflowService.listProjects();
+        const account = await noteflowService.getCurrentAccount();
         if (!mounted) return;
-        const items = Array.isArray(list) ? list : list?.items || list?.projects || [];
-        setProjects(items);
-        if (items.length > 0) {
-          const firstId = String(items[0].id ?? items[0].project_id ?? '');
-          setActiveProjectId(firstId);
-          await loadProjectFiles(firstId);
+        setIsAuthenticated(Boolean(account.authenticated));
+        if (account.authenticated) {
+          const list = await noteflowService.listScores();
+          if (mounted) setServerScores(list);
+        } else {
+          setServerScores([]);
         }
       } catch (err) {
         if (!mounted) return;
-        setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося завантажити список проєктів.'));
+        setErrorBanner(getApiErrorMessage(err, 'Не вдалося перевірити обліковий запис або завантажити партитури.'));
       }
     })();
     return () => {
       mounted = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
-
-  async function loadProjectFiles(projId) {
-    if (!projId) {
-      setFiles([]);
-      return;
-    }
-    try {
-      const res = await noteflowService.listProjectFiles(projId);
-      const list = Array.isArray(res) ? res : res?.items || res?.files || [];
-      setFiles(list);
-      if (list.length > 0 && !activeFileId) {
-        setActiveFileId(String(list[0].id ?? list[0].file_id ?? ''));
-      }
-    } catch {
-      setFiles([]);
-    }
-  }
-
-  async function handleSelectProject(e) {
-    const id = e.target.value;
-    setActiveProjectId(id);
-    setActiveFileId('');
-    setErrorBanner('');
-    await loadProjectFiles(id);
-  }
-
-  async function handleCreateProject(e) {
-    e.preventDefault();
-    const title = newProjectTitle.trim();
-    if (!title) return;
-    setBusy(true);
-    setErrorBanner('');
-    try {
-      const created = await noteflowService.createProject({ title });
-      const id = String(created?.id ?? created?.project_id ?? '');
-      const updatedList = [created, ...projects];
-      setProjects(updatedList);
-      if (id) {
-        setActiveProjectId(id);
-        await loadProjectFiles(id);
-      }
-      setStatusBanner(`Створено проєкт: ${title}`);
-    } catch (err) {
-      setErrorBanner(localizeSystemMessage(err?.message, 'Помилка створення проєкту.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUploadFile(e) {
-    e.preventDefault();
-    if (!selectedFile) {
-      setErrorBanner('Спочатку оберіть файл для завантаження.');
-      return;
-    }
-    setBusy(true);
-    setErrorBanner('');
-    try {
-      if (!isAuthenticated) {
-        if (!guestSessionId) {
-          const guest = await noteflowService.createGuestSession();
-          setGuestToken(guest.guest_token);
-          setGuestSessionId(guest.guest_session_id);
-        }
-        const uploaded = await noteflowService.uploadGuestFile(selectedFile);
-        const fileId = String(uploaded?.id ?? uploaded?.file_id ?? '');
-        if (fileId) setActiveFileId(fileId);
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        setStatusBanner(`Guest file uploaded: ${selectedFile.name}`);
-        setBusy(false);
-        return;
-      }
-      let projId = activeProjectId;
-      if (!projId) {
-        const created = await noteflowService.createProject({
-          title: selectedFile.name.replace(/\.[^.]+$/, '') || 'Новий проєкт',
-        });
-        projId = String(created?.id ?? created?.project_id ?? '');
-        setActiveProjectId(projId);
-        setProjects((prev) => [created, ...prev]);
-      }
-
-      const uploaded = await noteflowService.uploadProjectFile(projId, selectedFile);
-      const fileId = String(uploaded?.id ?? uploaded?.file_id ?? '');
-      if (fileId) setActiveFileId(fileId);
-      await loadProjectFiles(projId);
-      const uploadedName = selectedFile.name;
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      setStatusBanner(`Файл «${uploadedName}» завантажено в проєкт.`);
-    } catch (err) {
-      setErrorBanner(localizeSystemMessage(err?.message, 'Помилка завантаження файлу.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function handleFileDrop(event) {
-    event.preventDefault();
-    setIsFileDragOver(false);
-    const file = event.dataTransfer?.files?.[0];
-    if (file) {
-      setSelectedFile(file);
-      setSelectedFileName(file.name);
-    }
-  }
 
   async function loadScoreState(targetScoreId, preferredSelectionId = '') {
     const id = targetScoreId || scoreId;
@@ -1074,10 +939,13 @@ export default function App() {
     }
   }
 
-  async function handleStartAndPollRecognition(targetFileId) {
-    const fid = targetFileId || activeFileId;
-    if (!fid) {
-      setErrorBanner('Оберіть або завантажте файл для розпізнавання.');
+  async function handleStartAndPollRecognition(event) {
+    event.preventDefault();
+    const validationError = validateUpload(selectedFile);
+    setFileError(validationError);
+    if (!selectedFile || validationError) return;
+    if (!isAuthenticated) {
+      setErrorBanner('Увійдіть до облікового запису, щоб розпізнати файл.');
       return;
     }
     setBusy(true);
@@ -1085,12 +953,26 @@ export default function App() {
     setRecognitionStatus('processing');
 
     try {
-      const started = await noteflowService.startRecognition({
-        file_id: fid,
-        project_id: activeProjectId || undefined,
-        title: scoreTitle || 'Розпізнана сторінка',
-      });
+      let started;
+      if (recognitionId) {
+        started = await noteflowService.getRecognition(recognitionId);
+      } else {
+        setStatusBanner('Завантаження файлу...');
+        let uploaded;
+        try {
+          uploaded = await noteflowService.uploadFile(selectedFile);
+        } catch (error) {
+          if ([400, 413, 415].includes(error?.status)) {
+            setFileError(getApiErrorMessage(error, 'Недопустимий файл.'));
+          }
+          throw error;
+        }
+        if (!uploaded?.id) throw new Error('Сервер не повернув ID файлу.');
+        started = await noteflowService.startRecognition({ file_id: uploaded.id });
+      }
       const recId = String(started?.id ?? started?.recognition_id ?? started?.job_id ?? '');
+      if (!recId) throw new Error('Сервер не повернув ID розпізнавання.');
+      setRecognitionId(recId);
       setStatusBanner(`Розпізнавання запущено (ID: ${recId || 'очікування'})...`);
 
       let currentStatus = String(started?.status || 'pending').toLowerCase();
@@ -1104,6 +986,7 @@ export default function App() {
           await new Promise((r) => setTimeout(r, 1500));
           latest = await noteflowService.getRecognition(recId);
           currentStatus = String(latest?.status || currentStatus).toLowerCase();
+          setRecognitionStatus(currentStatus);
           setStatusBanner(
             `Статус розпізнавання: ${formatRecognitionStatusUk(latest?.status || currentStatus)}`
           );
@@ -1111,13 +994,16 @@ export default function App() {
       }
 
       if (['failed', 'error'].includes(currentStatus)) {
-        throw new Error(latest?.error || latest?.detail || 'Розпізнавання завершилось помилкою.');
+        setRecognitionId('');
+        setRecognitionStatus('failed');
+        setErrorBanner(latest?.error_message || latest?.error || latest?.detail || 'Розпізнавання завершилось помилкою.');
+        return;
       }
 
       if (!['completed', 'done', 'succeeded'].includes(currentStatus)) {
         setRecognitionStatus('pending');
         setErrorBanner(
-          'Розпізнавання ще не завершено (задача досі в черзі або виконується). Зачекайте ще трохи та натисніть «Розпізнати й імпортувати» знову.'
+          'Розпізнавання ще не завершено. Натисніть «Розпізнати», щоб перевірити статус знову.'
         );
         return;
       }
@@ -1131,12 +1017,13 @@ export default function App() {
       setScoreId(importedScoreId);
       setActiveArchiveId('');
       await loadScoreState(importedScoreId);
-      setShowProjectTools(false);
+      setRecognitionId('');
       setStatusBanner('Розпізнану партитуру завантажено з backend для редагування.');
     } catch (err) {
       setRecognitionStatus('failed');
+      if (err?.status === 404 || err?.status === 403) setRecognitionId('');
       setErrorBanner(
-        localizeSystemMessage(err?.message, 'Помилка розпізнавання або імпорту партитури.')
+        getApiErrorMessage(err, 'Помилка розпізнавання або імпорту партитури.')
       );
     } finally {
       setBusy(false);
@@ -1309,13 +1196,37 @@ export default function App() {
   }
 
   function handleSaveArchive() {
+    if (!isAuthenticated) {
+      setErrorBanner('Увійдіть до облікового запису, щоб зберегти партитуру.');
+      return;
+    }
     try {
       persistCurrentWork(scoreTitle, elements, musicXmlText);
       setErrorBanner('');
-      setStatusBanner(`Партитуру «${scoreTitle}» збережено в локальний архів.`);
+      setStatusBanner(`Партитуру «${scoreTitle}» збережено.`);
     } catch (error) {
-      console.error('Could not save score to local storage:', error);
-      setErrorBanner('Не вдалося зберегти партитуру в локальний архів. Перевірте доступність сховища.');
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося зберегти партитуру.'));
+    }
+  }
+
+  async function handleSaveServerScore() {
+    if (!isAuthenticated || !scoreId) {
+      setErrorBanner('Увійдіть до облікового запису, щоб зберегти партитуру.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await noteflowService.createVersion(scoreId, {
+        expected_revision: revisionRef.current,
+        description: `Saved by NoteFlow at revision ${revisionRef.current}`,
+      });
+      setServerScores(await noteflowService.listScores());
+      setErrorBanner('');
+      setStatusBanner(`Партитуру «${scoreTitle}» збережено.`);
+    } catch (error) {
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося зберегти партитуру.'));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1395,7 +1306,7 @@ export default function App() {
           <p className="auth-eyebrow">{isRegisterRoute ? 'YOUR MUSIC WORKSPACE' : 'WELCOME BACK'}</p>
           <h1 id="auth-heading">{isRegisterRoute ? 'Create your account' : 'Log in to NoteFlow'}</h1>
           <p className="auth-intro">
-            {isRegisterRoute ? 'Save projects and pick up where your music left off.' : 'Continue working on your music projects.'}
+            {isRegisterRoute ? 'Save scores and pick up where your music left off.' : 'Continue working on your scores.'}
           </p>
           <form className="auth-form" onSubmit={submitAuth}>
             {isRegisterRoute && (
@@ -1478,26 +1389,19 @@ export default function App() {
               className={`nav-btn ${route === '/saved' ? 'active' : ''}`}
               onClick={() => navigateTo('/saved')}
             >
-              Збережені ({savedScores.length})
+              Збережені ({savedScoreCount})
             </button>
           </nav>
         </div>
 
         <div className="meta-pills">
-          {isAuthenticated && activeProjectId && (
-            <span className="meta-project">
-              {projects.find((project) => String(project.id ?? project.project_id ?? '') === activeProjectId)?.title
-                || 'Проєкт'}
-            </span>
-          )}
           {scoreId && <span className="meta-pill">Ревізія {revision}</span>}
           {isAuthenticated ? (
-            <button type="button" className="btn btn-secondary account-action" onClick={handleLogout}>
+            <button type="button" className="btn btn-secondary account-action" onClick={handleLogout} disabled={busy}>
               Вийти
             </button>
           ) : (
             <div className="account-actions">
-              <span className="guest-indicator">Гостьовий режим</span>
               <button type="button" className="btn btn-secondary" onClick={() => navigateTo('/login')}>Увійти</button>
               <button type="button" className="btn btn-primary" onClick={() => navigateTo('/register')}>Реєстрація</button>
             </div>
@@ -1522,12 +1426,25 @@ export default function App() {
 
       {route === '/saved' ? (
         <section className="card">
-          <h2>Збережені партитури ({savedScores.length})</h2>
-          {savedScores.length === 0 ? (
-            <p className="muted-text">Локальний архів поки порожній.</p>
+          <h2>Збережені партитури</h2>
+          {!isAuthenticated ? (
+            <p className="muted-text">Увійдіть, щоб переглянути збережені партитури.</p>
+          ) : visibleSavedScores.length === 0 && serverScores.length === 0 ? (
+            <p className="muted-text">Збережених партитур поки немає.</p>
           ) : (
             <div className="saved-list">
-              {savedScores.map((item) => (
+              {serverScores.filter((score) => !visibleSavedScores.some((item) => item.scoreId === score.id)).map((score) => (
+                <div key={score.id} className="saved-item">
+                  <div>
+                    <strong>{score.title}</strong>
+                    <div className="muted-text">Ревізія: {score.draft_revision}</div>
+                  </div>
+                  <button type="button" className="btn btn-primary" onClick={() => handleOpenSavedScore({
+                    id: `server-${score.id}`, scoreId: score.id, title: score.title, revision: score.draft_revision,
+                  })}>Відкрити</button>
+                </div>
+              ))}
+              {visibleSavedScores.map((item) => (
                 <div key={item.id} className="saved-item">
                   <div>
                     <strong>{item.title}</strong>
@@ -1558,132 +1475,33 @@ export default function App() {
         </section>
       ) : (
         <>
-          <section className={`project-tools ${showProjectTools ? 'is-open' : ''}`}>
-            <div className="project-tools-heading">
-              <div>
-                <span className="section-eyebrow">ПРОЄКТ І РОЗПІЗНАВАННЯ</span>
-                <h2>{scoreId ? 'Джерело партитури' : 'Почніть із завантаження'}</h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowProjectTools((visible) => !visible)}
-                aria-expanded={showProjectTools}
-              >
-                {showProjectTools ? 'Згорнути' : 'Змінити файл'}
-              </button>
-            </div>
-
-            {showProjectTools && (
-              <div className="project-tools-content">
-                {isAuthenticated ? (
-                <div className="project-controls">
-                  <label className="field-label" htmlFor="project-select">Проєкт</label>
-                  <div className="project-control-row">
-                    <select
-                      id="project-select"
-                      className="input"
-                      value={activeProjectId}
-                      onChange={handleSelectProject}
-                    >
-                      <option value="">— Оберіть проєкт —</option>
-                      {projects.map((project) => {
-                        const projectId = String(project.id ?? project.project_id ?? '');
-                        return (
-                          <option key={projectId} value={projectId}>
-                            {project.title || project.name || projectId}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <form className="create-project-form" onSubmit={handleCreateProject}>
-                      <input
-                        type="text"
-                        className="input"
-                        value={newProjectTitle}
-                        onChange={(event) => setNewProjectTitle(event.target.value)}
-                        aria-label="Назва нового проєкту"
-                        placeholder="Новий проєкт"
-                      />
-                      <button type="submit" className="btn btn-secondary" disabled={busy}>
-                        Створити
-                      </button>
-                    </form>
-                  </div>
-                </div>
-                ) : (
-                  <p className="guest-project-note">
-                    Гостьовий режим · файли можна розпізнавати без проєкту
-                  </p>
-                )}
-
-                <form
-                  className={`file-upload ${isFileDragOver ? 'is-drag-over' : ''}`}
-                  onSubmit={handleUploadFile}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setIsFileDragOver(true);
+          <section className="card upload-section">
+            <form className="file-upload" onSubmit={handleStartAndPollRecognition}>
+              <label className="field-label" htmlFor="score-file">Оберіть файл з нотами (PDF, PNG, JPG або JPEG; до {MAX_UPLOAD_SIZE_BYTES / 1024 / 1024} МБ)</label>
+              <div className="file-upload-controls">
+                <input
+                  id="score-file"
+                  type="file"
+                  className="input"
+                  accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                  disabled={busy}
+                  aria-describedby="file-status"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] || null;
+                    setSelectedFile(file);
+                    setFileError(validateUpload(file));
+                    setRecognitionId('');
                   }}
-                  onDragLeave={() => setIsFileDragOver(false)}
-                  onDrop={handleFileDrop}
-                >
-                  <div className="file-upload-label">
-                    <span className="upload-icon" aria-hidden="true">↑</span>
-                    <div>
-                      <strong>Завантажити ноти</strong>
-                      <span>Перетягніть файл сюди або виберіть на пристрої</span>
-                    </div>
-                  </div>
-                  <div className="file-upload-controls">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      className="input"
-                      aria-label="Вибрати файл з нотами"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0] || null;
-                        setSelectedFile(file);
-                        setSelectedFileName(file?.name || '');
-                      }}
-                    />
-                    <button type="submit" className="btn btn-secondary" disabled={busy || !selectedFile}>
-                      {busy && selectedFile ? 'Завантаження…' : 'Завантажити'}
-                    </button>
-                  </div>
-                  <p className="selected-file-name">
-                    {selectedFileName
-                      ? `${selectedFileName} · ${selectedFileName.split('.').pop()?.toUpperCase() || 'ФАЙЛ'}`
-                      : 'Файл не вибрано'}
-                  </p>
-                  <div className="recognition-controls">
-                    <select
-                      className="input"
-                      value={activeFileId}
-                      onChange={(event) => setActiveFileId(event.target.value)}
-                      aria-label="Файл проєкту для розпізнавання"
-                    >
-                      <option value="">— Файл проєкту —</option>
-                      {files.map((file) => {
-                        const fileId = String(file.id ?? file.file_id ?? '');
-                        return (
-                          <option key={fileId} value={fileId}>
-                            {file.original_filename || file.filename || file.name || fileId}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy || !activeFileId}
-                      onClick={() => handleStartAndPollRecognition(activeFileId)}
-                    >
-                      {busy && recognitionStatus === 'processing' ? 'Розпізнавання…' : 'Розпізнати й відкрити'}
-                    </button>
-                  </div>
-                </form>
+                />
+                <button type="submit" className="btn btn-primary" disabled={busy || !selectedFile || Boolean(fileError)}>
+                  Розпізнати
+                </button>
               </div>
-            )}
+              <p id="file-status" className={fileError ? 'file-error' : 'selected-file-name'} role={fileError ? 'alert' : undefined}>
+                {fileError || selectedFile?.name || 'Файл не вибрано'}
+              </p>
+              {!isAuthenticated && <p className="muted-text">Для розпізнавання увійдіть до облікового запису.</p>}
+            </form>
           </section>
 
           <section className="card score-info">
@@ -1749,9 +1567,9 @@ export default function App() {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={handleSaveArchive}
+              onClick={scoreId ? handleSaveServerScore : handleSaveArchive}
               disabled={busy || elements.length === 0}
-              title="Зберегти локальну копію в архів"
+              title="Зберегти партитуру"
             >
               <span aria-hidden="true">▣</span> Зберегти
             </button>

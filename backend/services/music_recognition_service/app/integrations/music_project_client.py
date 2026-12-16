@@ -36,11 +36,14 @@ class MusicProjectClient:
             return response.content, metadata
 
     async def get_file(self, project_id, file_id, user_id: int) -> dict:
+        params = {"user_id": user_id}
+        if project_id is not None:
+            params["project_id"] = str(project_id)
         async with httpx.AsyncClient(timeout=15.0) as client:
             response = await client.get(
                 f"{self.base_url}/api/v1/internal/files/{file_id}",
                 headers=self.headers,
-                params={"project_id": str(project_id), "user_id": user_id},
+                params=params,
             )
             if response.status_code == 404:
                 raise MusicProjectClientError("File or project ownership not found")
@@ -50,11 +53,14 @@ class MusicProjectClient:
 
     async def download_file(self, project_id, file_id, user_id: int) -> tuple[bytes, dict]:
         metadata = await self.get_file(project_id, file_id, user_id)
+        params = {"user_id": user_id}
+        if project_id is not None:
+            params["project_id"] = str(project_id)
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.get(
                 f"{self.base_url}/api/v1/internal/files/{file_id}/download",
                 headers=self.headers,
-                params={"project_id": str(project_id), "user_id": user_id},
+                params=params,
             )
             if response.status_code >= 400:
                 raise MusicProjectClientError("Could not download the original file")

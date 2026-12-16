@@ -36,11 +36,11 @@ test('both renderers redraw at container width and clean up resize observation',
 })
 
 test('editor controls precede the notation and feedback is not a banner', () => {
-  const project = app.indexOf('className={`project-tools')
+  const upload = app.indexOf('className="card upload-section"')
   const toolbar = app.indexOf('className="action-toolbar"')
   const properties = app.indexOf('className={`card props-card')
   const staff = app.indexOf('className="card staff-card"')
-  assert.ok(project >= 0 && project < toolbar && toolbar < properties && properties < staff)
+  assert.ok(upload >= 0 && upload < toolbar && toolbar < properties && properties < staff)
   assert.doesNotMatch(app, /className="banner/)
   assert.match(app, /className="toast toast-error" role="alert"/)
 })

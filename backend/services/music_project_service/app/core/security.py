@@ -34,15 +34,17 @@ async def get_current_principal(
 
 async def get_current_user_id(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    access_cookie: str | None = Cookie(default=None, alias="noteflow_access"),
 ) -> int:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    token = credentials.credentials if credentials else access_cookie
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authorization token required",
         )
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            token,
             settings.JWT_SECRET,
             algorithms=[settings.JWT_ALG],
         )

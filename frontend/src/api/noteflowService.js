@@ -21,9 +21,6 @@ export const noteflowService = {
   logout() {
     return apiRequest(`${API_PREFIX}/auth/logout`, { method: 'POST' });
   },
-  createGuestSession() {
-    return apiRequest(`${API_PREFIX}/auth/guest/session`, { method: 'POST' });
-  },
   register(payload) {
     return apiRequest(`${API_PREFIX}/auth/register`, {
       method: 'POST',
@@ -42,56 +39,11 @@ export const noteflowService = {
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
   },
-  // --- Проєкти та файли ---
-  listProjects() {
-    return apiRequest(`${API_PREFIX}/projects`);
-  },
-
-  createProject(payload) {
-    return apiRequest(`${API_PREFIX}/projects`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-  updateProject(projectId, payload) {
-    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
-  },
-  deleteProject(projectId) {
-    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}`, {
-      method: 'DELETE',
-    });
-  },
-
-  getProject(projectId) {
-    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}`);
-  },
-
-  listProjectFiles(projectId) {
-    return apiRequest(`${API_PREFIX}/projects/${encodeURIComponent(projectId)}/files`);
-  },
-
-  async uploadProjectFile(projectId, file, extraMeta = {}) {
-    if (!file) {
-      throw new Error('Не обрано файл для завантаження.');
-    }
-
-    const formData = new FormData();
-    formData.append('upload', file, file.name);
-    if (extraMeta?.title) formData.append('title', String(extraMeta.title));
-    return apiRequest(
-      `${API_PREFIX}/projects/${encodeURIComponent(projectId)}/files`,
-      { method: 'POST', body: formData }
-    );
-  },
-
-  async uploadGuestFile(file) {
+  async uploadFile(file) {
     if (!file) throw new Error('Не обрано файл для завантаження.');
     const formData = new FormData();
     formData.append('upload', file, file.name);
-    return apiRequest(`${API_PREFIX}/guest/files`, {
+    return apiRequest(`${API_PREFIX}/files`, {
       method: 'POST',
       body: formData,
     });
@@ -99,36 +51,10 @@ export const noteflowService = {
 
   // --- Розпізнавання та імпорт ---
   async startRecognition(payload) {
-    const body = {
-      project_id: payload?.project_id,
-      file_id: payload?.file_id,
-    };
-
-    try {
-      const task = await apiRequest(`${API_PREFIX}/recognition`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-      return {
-        ...task,
-        id: task?.id || task?.recognition_service_task_id,
-      };
-    } catch (err) {
-      const status = err?.status ?? err?.response?.status;
-      if (status === 404 && body.file_id) {
-        const reqRecord = await apiRequest(
-          `${API_PREFIX}/files/${encodeURIComponent(body.file_id)}/recognition`,
-          {
-            method: 'POST',
-          }
-        );
-        return {
-          ...reqRecord,
-          id: reqRecord?.recognition_service_task_id || reqRecord?.id,
-        };
-      }
-      throw err;
-    }
+    return apiRequest(`${API_PREFIX}/recognition`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   getRecognition(recognitionId) {
@@ -150,6 +76,9 @@ export const noteflowService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  listScores() {
+    return apiRequest(`${API_PREFIX}/scores`);
   },
 
   // --- Партитура та редагування елементів ---
