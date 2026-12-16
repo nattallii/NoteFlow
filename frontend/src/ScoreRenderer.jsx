@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { prepareNotation, splitGap } from './scoreNotation'
+import useContainerWidth from './useContainerWidth'
 
 const MEASURE_WIDTH = 230
 const STAFF_HEIGHT = 150
@@ -57,11 +58,14 @@ function createTickables(elements, clef, Vex, selectedElementId) {
   })
 }
 
-async function drawNotation(container, notation, selectedElementId, isCancelled) {
+async function drawNotation(container, notation, selectedElementId, containerWidth, isCancelled) {
   const prepared = prepareNotation(notation)
   const Vex = await import('vexflow/bravura')
   if (isCancelled()) return []
-  const width = Math.max(640, 50 + MEASURES_PER_SYSTEM * MEASURE_WIDTH)
+  const maxMeasuresInSystem = Math.max(1, ...prepared.parts.map((part) => (
+    Math.min(MEASURES_PER_SYSTEM, part.measures.length)
+  )))
+  const width = Math.max(containerWidth, 50 + maxMeasuresInSystem * MEASURE_WIDTH)
   const systemsByPart = prepared.parts.map((part) => (
     Math.ceil(part.measures.length / MEASURES_PER_SYSTEM)
   ))
@@ -73,6 +77,8 @@ async function drawNotation(container, notation, selectedElementId, isCancelled)
   }, 0)
   const renderer = new Vex.Renderer(container, Vex.Renderer.Backends.SVG)
   renderer.resize(width, height)
+  // VexFlow sets the host width as well as the SVG width; leave the host responsive.
+  container.style.width = ''
   const context = renderer.getContext()
   const hitTargets = []
 
@@ -98,13 +104,14 @@ async function drawNotation(container, notation, selectedElementId, isCancelled)
         systemIndex * MEASURES_PER_SYSTEM,
         (systemIndex + 1) * MEASURES_PER_SYSTEM,
       )
+      const measureWidth = (width - 50) / systemMeasures.length
       staffNumbers.forEach((staffNumber, staffIndex) => {
         const y = nextPartY + staffIndex * STAFF_HEIGHT
         systemMeasures.forEach((measure, measureIndex) => {
           const stave = new Vex.Stave(
-            15 + measureIndex * MEASURE_WIDTH,
+            15 + measureIndex * measureWidth,
             y,
-            MEASURE_WIDTH,
+            measureWidth,
           )
           stave.setMeasure(measure.number)
           if (staffIndex === 0) {
@@ -142,7 +149,7 @@ async function drawNotation(container, notation, selectedElementId, isCancelled)
             voice.addTickables(tickables.tickables)
             return voice
           })
-          new Vex.Formatter().joinVoices(voices).format(voices, MEASURE_WIDTH - 60)
+          new Vex.Formatter().joinVoices(voices).format(voices, measureWidth - 60)
           voices.forEach((voice) => voice.draw(context, stave))
           tickableGroups.forEach(({ selectableNotes }) => {
             selectableNotes.forEach(({ element, note }) => {
@@ -172,6 +179,7 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
   const containerRef = useRef(null)
   const errorRef = useRef(null)
   const hitTargetsRef = useRef([])
+  const containerWidth = useContainerWidth(containerRef)
 
   useEffect(() => {
     const container = containerRef.current
@@ -188,12 +196,14 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
           container,
           notation,
           selectedElementId,
+          containerWidth,
           () => cancelled,
         )
         if (cancelled) return
         hitTargetsRef.current = hitTargets
       } catch (error) {
         if (cancelled) return
+        console.error('Could not render score notation:', error)
         container.replaceChildren()
         errorElement.textContent = error instanceof Error
           ? error.message
@@ -206,7 +216,7 @@ export default function ScoreRenderer({ notation, selectedElementId, onSelectEle
       cancelled = true
       container.replaceChildren()
     }
-  }, [notation, selectedElementId])
+  }, [notation, selectedElementId, containerWidth])
 
   function handleCanvasClick(event) {
     if (!onSelectElement) return

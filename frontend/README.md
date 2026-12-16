@@ -29,6 +29,12 @@ is available at `/#/create`, saved scores at `/#/saved`, and authentication at
 `/#/login` and `/#/register`. Opening the welcome page does not initialize a
 guest session or make API requests.
 
+The editor keeps its editing toolbar and selected-element properties above the
+notation. The score redraws as its container changes width and scrolls
+horizontally when a system needs more room than the screen provides. Errors
+remain visible in dismissible notifications; local archive saves use browser
+storage.
+
 ## Validation
 
 ```bash

@@ -1,15 +1,15 @@
 :root {
-  --bg-app: #0c0d12;
-  --bg-card: #15171e;
-  --bg-card-soft: #1d2029;
-  --bg-card-hover: #252834;
-  --bg-input: #101218;
-  --border: #2a2d37;
-  --border-strong: #3a3e4a;
-  --text-main: #f1f1f5;
-  --text-muted: #9a9ca9;
-  --accent: #9278f5;
-  --accent-soft: rgba(146, 120, 245, 0.14);
+  --bg-app: #faf9fd;
+  --bg-card: #ffffff;
+  --bg-card-soft: #f6f4fc;
+  --bg-card-hover: #eeeaff;
+  --bg-input: #ffffff;
+  --border: #e9e7f1;
+  --border-strong: #dedbe9;
+  --text-main: #22213a;
+  --text-muted: #727187;
+  --accent: #7354e8;
+  --accent-soft: rgba(115, 84, 232, 0.10);
   --danger-soft: rgba(239, 68, 68, 0.12);
   --radius: 10px;
   --radius-sm: 7px;
@@ -59,7 +59,7 @@ textarea:focus-visible {
 
 .app-shell {
   display: flex;
-  width: min(100%, 1680px);
+  width: 100%;
   min-height: 100vh;
   flex-direction: column;
   gap: 12px;
@@ -80,7 +80,7 @@ textarea:focus-visible {
   margin: 0 -24px;
   padding: 9px 24px;
   border-bottom: 1px solid var(--border);
-  background: rgba(16, 17, 23, 0.96);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
 }
 
@@ -104,7 +104,7 @@ textarea:focus-visible {
   padding: 0;
   border: 0;
   background: none;
-  color: #fff;
+  color: var(--text-main);
   cursor: pointer;
   font-size: 17px;
   font-weight: 720;
@@ -141,7 +141,7 @@ textarea:focus-visible {
 
 .nav-btn:hover,
 .nav-btn.active {
-  color: #fff;
+  color: var(--accent);
 }
 
 .nav-btn.active {
@@ -160,8 +160,8 @@ textarea:focus-visible {
   padding: 5px 9px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: #171920;
-  color: #b7b8c2;
+  background: #f6f4fc;
+  color: #727187;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -180,19 +180,16 @@ textarea:focus-visible {
 }
 
 .action-toolbar {
-  position: sticky;
   z-index: 15;
-  top: 62px;
   display: flex;
   min-height: 58px;
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  margin: 0 -24px;
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--border);
-  background: rgba(12, 13, 18, 0.96);
-  backdrop-filter: blur(12px);
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
 }
 
 .action-toolbar:empty {
@@ -221,21 +218,26 @@ textarea:focus-visible {
   cursor: not-allowed;
 }
 
+.btn:active:not(:disabled),
+.btn[aria-expanded="true"] {
+  transform: translateY(1px);
+}
+
 .btn-primary {
-  border-color: #9278f5;
-  background: #8065e8;
+  border-color: #7354e8;
+  background: #7354e8;
   color: #fff;
 }
 
 .btn-primary:hover:not(:disabled) {
-  border-color: #a18bfa;
-  background: #8c73f0;
+  border-color: #5d40cf;
+  background: #5d40cf;
 }
 
 .btn-secondary {
   border-color: var(--border-strong);
   background: var(--bg-card-soft);
-  color: #dedee6;
+  color: #22213a;
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -245,7 +247,7 @@ textarea:focus-visible {
 .btn-danger {
   border-color: rgba(239, 68, 68, 0.42);
   background: var(--danger-soft);
-  color: #fca5a5;
+  color: #a63244;
 }
 
 .btn-icon {
@@ -253,7 +255,7 @@ textarea:focus-visible {
   padding: 0;
   border-color: transparent;
   background: transparent;
-  color: #c6c6d0;
+  color: #68677b;
   font-size: 22px;
 }
 
@@ -298,8 +300,8 @@ textarea:focus-visible {
   padding: 6px;
   border: 1px solid var(--border-strong);
   border-radius: 9px;
-  background: #1a1c24;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(47, 39, 82, 0.14);
 }
 
 .export-menu-items button {
@@ -318,35 +320,34 @@ textarea:focus-visible {
 }
 
 .export-menu-items button:disabled {
-  color: #777984;
+  color: #9693a4;
   cursor: not-allowed;
 }
 
-.banner {
+.toast {
+  position: fixed;
+  z-index: 50;
+  right: 20px;
+  bottom: 20px;
   display: flex;
-  min-height: 36px;
+  max-width: min(380px, calc(100vw - 32px));
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 11px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(47, 39, 82, 0.14);
+  color: var(--text-main);
   font-size: 12px;
 }
 
-.banner-info {
-  border-color: #253d38;
-  background: #131f1d;
-  color: #a8d7c8;
+.toast-error {
+  color: #a63244;
 }
 
-.banner-error {
-  border-color: #563338;
-  background: #241719;
-  color: #ffc2c6;
-}
-
-.banner-close {
+.toast-close {
   padding: 1px 5px;
   border: 0;
   border-radius: 5px;
@@ -361,6 +362,7 @@ textarea:focus-visible {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-card);
+  box-shadow: 0 8px 24px rgba(45, 37, 83, 0.04);
 }
 
 .card {
@@ -370,7 +372,7 @@ textarea:focus-visible {
 .card h2,
 .card h3 {
   margin: 0;
-  color: #f4f3f8;
+  color: #22213a;
   font-weight: 650;
 }
 
@@ -394,7 +396,7 @@ textarea:focus-visible {
 }
 
 .section-eyebrow {
-  color: #a99af7;
+  color: #7354e8;
   font-size: 9px;
   font-weight: 750;
   letter-spacing: 0.12em;
@@ -417,7 +419,7 @@ textarea:focus-visible {
 .field-label {
   display: block;
   margin-bottom: 5px;
-  color: #adafbb;
+  color: #68677b;
   font-size: 11px;
   font-weight: 600;
 }
@@ -468,8 +470,8 @@ textarea:focus-visible {
   padding: 5px 8px;
   border: 0;
   border-radius: 5px;
-  background: #292c36;
-  color: #e4e3eb;
+  background: #eeeaff;
+  color: #22213a;
   cursor: pointer;
   font-size: 11px;
 }
@@ -478,9 +480,9 @@ textarea:focus-visible {
   display: grid;
   gap: 8px;
   padding: 10px;
-  border: 1px dashed #454251;
+  border: 1px dashed #dedbe9;
   border-radius: 8px;
-  background: #12141a;
+  background: #faf9fd;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -502,7 +504,7 @@ textarea:focus-visible {
   place-items: center;
   border-radius: 7px;
   background: var(--accent-soft);
-  color: #c4b8ff;
+  color: #7354e8;
   font-size: 18px;
 }
 
@@ -512,7 +514,7 @@ textarea:focus-visible {
 }
 
 .file-upload-label strong {
-  color: #ededf2;
+  color: #22213a;
   font-size: 12px;
   font-weight: 650;
 }
@@ -526,7 +528,7 @@ textarea:focus-visible {
 .selected-file-name {
   overflow: hidden;
   margin: -2px 0 0 37px;
-  color: #c7c5d0;
+  color: #727187;
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -534,7 +536,7 @@ textarea:focus-visible {
 
 .recognition-controls {
   padding-top: 7px;
-  border-top: 1px solid #282a32;
+  border-top: 1px solid #e9e7f1;
 }
 
 .guest-project-note {
@@ -551,17 +553,13 @@ textarea:focus-visible {
   align-items: start;
 }
 
-.editor-layout.has-properties {
-  grid-template-columns: minmax(0, 1fr) 260px;
-}
-
 .staff-card {
   min-width: 0;
   padding: 14px;
 }
 
 .staff-header {
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 
 .staff-header h3 {
@@ -581,26 +579,26 @@ textarea:focus-visible {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #1b1d24;
-  color: #c0c1cb;
+  background: #f6f4fc;
+  color: #68677b;
   font-size: 10px;
   font-weight: 600;
 }
 
 .recognition-completed {
-  border-color: #294b3d;
-  color: #9bd0b5;
+  border-color: #d8e9e1;
+  color: #387a5e;
 }
 
 .recognition-processing,
 .recognition-pending {
-  border-color: #51462b;
-  color: #e7cc88;
+  border-color: #eee5d3;
+  color: #846829;
 }
 
 .recognition-failed {
-  border-color: #59363b;
-  color: #e3a1a8;
+  border-color: #ecdde0;
+  color: #a63244;
 }
 
 .score-scroll {
@@ -628,28 +626,26 @@ textarea:focus-visible {
 
 .score-note {
   margin: 7px 2px 0;
-  color: #858794;
+  color: #727187;
   font-size: 10px;
   line-height: 1.45;
 }
 
 .error-message {
-  color: #fca5a5;
+  color: #a63244;
   font-size: 12px;
 }
 
 .nf-vexflow-canvas {
-  overflow-x: auto !important;
-  border: 1px solid #d5d6db !important;
-  border-radius: 6px !important;
-  background: #fff !important;
-  color: #131722 !important;
-  box-shadow: none !important;
+  overflow-x: auto;
+  border: 1px solid #d5d6db;
+  border-radius: 6px;
+  background: #fff;
+  color: #131722;
 }
 
 .nf-vexflow-canvas svg {
   display: block;
-  max-width: 100%;
   background: #fff;
 }
 
@@ -675,7 +671,7 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #b6b7c1;
+  color: #68677b;
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
@@ -684,7 +680,7 @@ textarea:focus-visible {
 
 .element-navigation > summary::after,
 .xml-card summary::after {
-  color: #8d7ce2;
+  color: #7354e8;
   content: "＋";
   font-size: 15px;
 }
@@ -696,7 +692,7 @@ textarea:focus-visible {
 
 .element-navigation > summary span {
   margin-left: auto;
-  color: #858794;
+  color: #727187;
   font-size: 10px;
   font-weight: 450;
 }
@@ -706,8 +702,6 @@ textarea:focus-visible {
 }
 
 .props-card {
-  position: sticky;
-  top: 132px;
   padding: 14px;
 }
 
@@ -732,29 +726,36 @@ textarea:focus-visible {
   border: 1px solid rgba(146, 120, 245, 0.3);
   border-radius: 5px;
   background: var(--accent-soft);
-  color: #c9bdff;
+  color: #5d40cf;
   font-size: 9px;
   font-weight: 700;
 }
 
 .props-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: end;
+  gap: 10px;
 }
 
 .props-form .field-label {
-  margin: 1px 0 -5px;
+  margin: 0 0 5px;
 }
 
 .props-form .btn {
-  width: 100%;
-  margin-top: 4px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.props-form h4,
+.props-form > .muted-text {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
 
 .props-form h4 {
   margin: 5px 0 3px;
-  color: #f0eff5;
+  color: #22213a;
   font-size: 12px;
 }
 
@@ -772,7 +773,7 @@ textarea:focus-visible {
   padding: 11px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #14161c;
+  background: #ffffff;
 }
 
 .xml-card summary {
@@ -791,8 +792,8 @@ textarea:focus-visible {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #0f1117;
-  color: #d3d4dd;
+  background: #faf9fd;
+  color: #22213a;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   line-height: 1.5;
@@ -801,7 +802,7 @@ textarea:focus-visible {
 
 .export-status {
   margin: 0 0 7px;
-  color: #b5caba;
+  color: #727187;
   font-size: 11px;
 }
 
@@ -824,7 +825,7 @@ textarea:focus-visible {
 }
 
 .saved-item strong {
-  color: #f0eff5;
+  color: #22213a;
   font-size: 13px;
 }
 
@@ -859,7 +860,7 @@ textarea:focus-visible {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #fff;
+  color: var(--text-main);
   cursor: pointer;
   font-size: 19px;
   font-weight: 750;
@@ -872,11 +873,12 @@ textarea:focus-visible {
   place-items: center;
   border-radius: 9px;
   background: var(--accent);
+  color: #fff;
 }
 
 .auth-eyebrow {
   margin: 0 0 7px;
-  color: #a99af7;
+  color: #7354e8;
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.14em;
@@ -884,7 +886,7 @@ textarea:focus-visible {
 
 .auth-card h1 {
   margin: 0;
-  color: #fff;
+  color: var(--text-main);
   font-size: 27px;
   letter-spacing: -0.04em;
 }
@@ -905,7 +907,7 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  color: #cbd4e3;
+  color: #68677b;
   font-size: 12px;
   font-weight: 600;
 }
@@ -916,7 +918,7 @@ textarea:focus-visible {
 
 .auth-error {
   margin: 0;
-  color: #fca5a5;
+  color: #a63244;
   font-size: 12px;
 }
 
@@ -932,14 +934,14 @@ textarea:focus-visible {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #b6a8ff;
+  color: #7354e8;
   cursor: pointer;
   font: inherit;
   font-weight: 650;
 }
 
 .auth-back {
-  color: #aab6c8;
+  color: #727187;
   font-size: 12px;
 }
 
@@ -950,10 +952,6 @@ textarea:focus-visible {
 
   .editor-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .editor-layout.has-properties {
-    grid-template-columns: minmax(0, 1fr) 230px;
   }
 
   .score-scroll {
@@ -1002,10 +1000,8 @@ textarea:focus-visible {
   }
 
   .action-toolbar {
-    top: 0;
     gap: 5px;
-    margin: 0 -14px;
-    padding: 7px 14px;
+    padding: 10px;
   }
 
   .toolbar-spacer {
@@ -1028,15 +1024,6 @@ textarea:focus-visible {
 
   .editor-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .editor-layout.has-properties {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .props-card {
-    position: static;
-    grid-row: 2;
   }
 
   .props-card.is-empty {

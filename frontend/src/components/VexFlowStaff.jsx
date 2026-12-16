@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import VexFlow from 'vexflow';
 import { toVexKeySignature, toVexNoteKey } from '../scoreNotation.js';
+import useContainerWidth from '../useContainerWidth.js';
 
 const VF = VexFlow.Flow || VexFlow;
 const {
@@ -62,6 +63,8 @@ export default function VexFlowStaff({
 }) {
   const containerRef = useRef(null);
   const hitTargetsRef = useRef([]);
+  const hasElements = Array.isArray(elements) && elements.length > 0;
+  const containerWidth = useContainerWidth(containerRef, hasElements);
 
   useEffect(() => {
     const host = containerRef.current;
@@ -81,14 +84,16 @@ export default function VexFlowStaff({
     const rowHeight = 136;
     const topPadding = 12;
     const leftMargin = 14;
-    const firstMeasureWidth = 285;
-    const regularMeasureWidth = 225;
-    const totalWidth = leftMargin + firstMeasureWidth + regularMeasureWidth * 2 + 20;
+    const maxMeasuresInRow = Math.min(3, Math.ceil(safeElements.length / ELEMENTS_PER_MEASURE));
+    const minWidth = leftMargin + 285 + 225 * (maxMeasuresInRow - 1) + 20;
+    const totalWidth = Math.max(minWidth, containerWidth);
     const totalHeight = topPadding + rows.length * rowHeight + 12;
 
     const backend = Renderer.Backends?.SVG ?? 2;
     const renderer = new Renderer(host, backend);
     renderer.resize(totalWidth, totalHeight);
+    // VexFlow sets the host width as well as the SVG width; leave the host responsive.
+    host.style.width = '';
     const context = renderer.getContext();
 
     const [beatsStr, beatTypeStr] = String(timeSignature || '4/4').split('/');
@@ -102,6 +107,11 @@ export default function VexFlowStaff({
       for (let i = 0; i < rowElements.length; i += ELEMENTS_PER_MEASURE) {
         measuresInRow.push(rowElements.slice(i, i + ELEMENTS_PER_MEASURE));
       }
+      const extraWidth = (
+        totalWidth - leftMargin - 20 - 285 - 225 * (measuresInRow.length - 1)
+      ) / measuresInRow.length;
+      const firstMeasureWidth = 285 + extraWidth;
+      const regularMeasureWidth = 225 + extraWidth;
 
       const rowBaseY = topPadding + rowIdx * rowHeight + 24;
       let cursorX = leftMargin;
@@ -213,9 +223,6 @@ export default function VexFlowStaff({
       svgEl.style.cursor = 'pointer';
       svgEl.style.userSelect = 'none';
       svgEl.style.display = 'block';
-      svgEl.style.width = '100%';
-      svgEl.style.maxWidth = '100%';
-      svgEl.style.height = 'auto';
 
       selectedBoxes.forEach((box) => {
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -231,7 +238,7 @@ export default function VexFlowStaff({
         svgEl.appendChild(rect);
       });
     }
-  }, [elements, selectedElementId, clef, timeSignature, keySignature]);
+  }, [elements, selectedElementId, clef, timeSignature, keySignature, containerWidth]);
 
   function handleCanvasClick(e) {
     const host = containerRef.current;
@@ -266,7 +273,7 @@ export default function VexFlowStaff({
     }
   }
 
-  if (!Array.isArray(elements) || elements.length === 0) {
+  if (!hasElements) {
     return (
       <div className="nf-empty-staff">
         Немає елементів на нотоносці. Натисніть «+ Нота» або імпортуйте файл / MusicXML.

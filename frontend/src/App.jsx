@@ -37,11 +37,7 @@ function saveScoreRecord(record) {
   const filtered = current.filter((item) => item.id !== id);
   const updated = [nextItem, ...filtered];
 
-  try {
-    localStorage.setItem(SAVED_SCORES_STORAGE_KEY, JSON.stringify(updated));
-  } catch {
-    // Ігноруємо помилки квоти сховища
-  }
+  localStorage.setItem(SAVED_SCORES_STORAGE_KEY, JSON.stringify(updated));
 
   return updated;
 }
@@ -143,6 +139,7 @@ function localizeSystemMessage(rawMessage, fallbackUk = 'Сталася поми
 }
 
 function getApiErrorMessage(error, fallback) {
+  console.error('NoteFlow request failed:', error);
   const detail = error?.data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) {
@@ -544,7 +541,7 @@ export default function App() {
   const [exportJob, setExportJob] = useState(null);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
-  const [statusBanner, setStatusBanner] = useState('Готово до роботи. Завантажте файл або редагуйте ноти.');
+  const [statusBanner, setStatusBanner] = useState('');
   const [errorBanner, setErrorBanner] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -568,6 +565,12 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  useEffect(() => {
+    if (!statusBanner) return undefined;
+    const timer = window.setTimeout(() => setStatusBanner(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [statusBanner]);
+
   function navigateTo(nextRoute) {
     const normalized =
       ['/create', '/saved', '/login', '/register'].includes(nextRoute) ? nextRoute : '/';
@@ -578,7 +581,6 @@ export default function App() {
   function persistCurrentWork(customTitle = scoreTitle, customElements = elements, customXml = musicXmlText) {
     const xmlToSave = customXml?.trim() || buildMusicXmlFromElements(customTitle, customElements);
     const idToUse = activeArchiveId || `score-${Date.now()}`;
-    setActiveArchiveId(idToUse);
     const updated = saveScoreRecord({
       id: idToUse,
       title: customTitle,
@@ -587,6 +589,7 @@ export default function App() {
       scoreId,
       revision,
     });
+    setActiveArchiveId(idToUse);
     setSavedScores(updated);
     return updated;
   }
@@ -1292,8 +1295,14 @@ export default function App() {
   }
 
   function handleSaveArchive() {
-    persistCurrentWork(scoreTitle, elements, musicXmlText);
-    setStatusBanner(`Партитуру «${scoreTitle}» збережено в локальний архів.`);
+    try {
+      persistCurrentWork(scoreTitle, elements, musicXmlText);
+      setErrorBanner('');
+      setStatusBanner(`Партитуру «${scoreTitle}» збережено в локальний архів.`);
+    } catch (error) {
+      console.error('Could not save score to local storage:', error);
+      setErrorBanner('Не вдалося зберегти партитуру в локальний архів. Перевірте доступність сховища.');
+    }
   }
 
   async function handleSaveAndExport() {
@@ -1482,96 +1491,17 @@ export default function App() {
         </div>
       </header>
 
-      <div className="action-toolbar">
-        {route === '/create' && (
-          <>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowAddNoteForm((visible) => !visible)}
-          disabled={busy || !scoreId}
-          aria-expanded={showAddNoteForm}
-          title="Додати ноту"
-        >
-          <span aria-hidden="true">＋</span> Нота
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={handleAddRest} disabled={busy || !scoreId}>
-          <span aria-hidden="true">𝄽</span> Пауза
-        </button>
-        <span className="toolbar-divider" aria-hidden="true" />
-        <button
-          type="button"
-          className="btn btn-icon"
-          onClick={() => handleHistoryRestore('undo')}
-          disabled={busy || undoStack.length === 0}
-          aria-label="Скасувати останню зміну"
-          title="Скасувати останню зміну"
-        >
-          ↶
-        </button>
-        <button
-          type="button"
-          className="btn btn-icon"
-          onClick={() => handleHistoryRestore('redo')}
-          disabled={busy || redoStack.length === 0}
-          aria-label="Повторити зміну"
-          title="Повторити зміну"
-        >
-          ↷
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={handleDeleteSelected}
-          disabled={busy || !selectedElementId || !scoreId}
-          title="Видалити вибраний елемент"
-        >
-          <span aria-hidden="true">⌫</span> Видалити
-        </button>
-        <span className="toolbar-spacer" />
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={handleSaveArchive}
-          disabled={busy || elements.length === 0}
-          title="Зберегти локальну копію в архів"
-        >
-          <span aria-hidden="true">▣</span> Зберегти
-        </button>
-        <details className="export-menu">
-          <summary className="btn btn-secondary" aria-label="Експорт партитури" title="Експорт партитури">
-            <span aria-hidden="true">⇩</span> Експорт
-          </summary>
-          <div className="export-menu-items">
-            <button type="button" onClick={() => handleCreateExport('musicxml')} disabled={busy || !scoreId}>
-              MusicXML
-            </button>
-            <button type="button" onClick={() => handleCreateExport('midi')} disabled={busy || !scoreId}>
-              MIDI
-            </button>
-            <button type="button" onClick={() => handleCreateExport('pdf')} disabled={busy || !scoreId}>
-              PDF
-            </button>
-            <button type="button" onClick={handleSaveAndExport} disabled={busy || !scoreId}>
-              Створити ревізію та експорт MusicXML
-            </button>
-          </div>
-        </details>
-          </>
-        )}
-      </div>
-
       {errorBanner && (
-        <div className="banner banner-error" role="alert">
+        <div className="toast toast-error" role="alert">
           <span>{errorBanner}</span>
-          <button type="button" className="banner-close" onClick={() => setErrorBanner('')}>
+          <button type="button" className="toast-close" aria-label="Закрити повідомлення" onClick={() => setErrorBanner('')}>
             ×
           </button>
         </div>
       )}
 
-      {statusBanner && (
-        <div className="banner banner-info" role="status">
+      {statusBanner && !errorBanner && (
+        <div className="toast" role="status">
           <span>{statusBanner}</span>
         </div>
       )}
@@ -1742,21 +1672,353 @@ export default function App() {
             )}
           </section>
 
+          <section className="card score-info">
+            <div className="staff-header">
+              <div>
+                <span className="section-eyebrow">НОТНИЙ РЕДАКТОР</span>
+                <h3>{scoreTitle || 'Нова партитура'}</h3>
+              </div>
+              <div className="badges">
+                <span className="badge">{elements.length} елементів</span>
+                <span className={`badge recognition-badge recognition-${recognitionStatus}`}>
+                  {formatRecognitionStatusUk(recognitionStatus)}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <div className="action-toolbar">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowAddNoteForm((visible) => !visible)}
+              disabled={busy || !scoreId}
+              aria-expanded={showAddNoteForm}
+              title="Додати ноту"
+            >
+              <span aria-hidden="true">＋</span> Нота
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={handleAddRest} disabled={busy || !scoreId}>
+              <span aria-hidden="true">𝄽</span> Пауза
+            </button>
+            <span className="toolbar-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => handleHistoryRestore('undo')}
+              disabled={busy || undoStack.length === 0}
+              aria-label="Скасувати останню зміну"
+              title="Скасувати останню зміну"
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => handleHistoryRestore('redo')}
+              disabled={busy || redoStack.length === 0}
+              aria-label="Повторити зміну"
+              title="Повторити зміну"
+            >
+              ↷
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleDeleteSelected}
+              disabled={busy || !selectedElementId || !scoreId}
+              title="Видалити вибраний елемент"
+            >
+              <span aria-hidden="true">⌫</span> Видалити
+            </button>
+            <span className="toolbar-spacer" />
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleSaveArchive}
+              disabled={busy || elements.length === 0}
+              title="Зберегти локальну копію в архів"
+            >
+              <span aria-hidden="true">▣</span> Зберегти
+            </button>
+            <details className="export-menu">
+              <summary className="btn btn-secondary" aria-label="Експорт партитури" title="Експорт партитури">
+                <span aria-hidden="true">⇩</span> Експорт
+              </summary>
+              <div className="export-menu-items">
+                <button type="button" onClick={() => handleCreateExport('musicxml')} disabled={busy || !scoreId}>
+                  MusicXML
+                </button>
+                <button type="button" onClick={() => handleCreateExport('midi')} disabled={busy || !scoreId}>
+                  MIDI
+                </button>
+                <button type="button" onClick={() => handleCreateExport('pdf')} disabled={busy || !scoreId}>
+                  PDF
+                </button>
+                <button type="button" onClick={handleSaveAndExport} disabled={busy || !scoreId}>
+                  Створити ревізію та експорт MusicXML
+                </button>
+              </div>
+            </details>
+          </div>
+
           <section className={`editor-layout ${selectedElement || showAddNoteForm ? 'has-properties' : ''}`}>
-            <div className="card staff-card">
-              <div className="staff-header">
-                <div>
-                  <span className="section-eyebrow">НОТНИЙ РЕДАКТОР</span>
-                  <h3>{scoreTitle || 'Нова партитура'}</h3>
-                </div>
-                <div className="badges">
-                  <span className="badge">{elements.length} елементів</span>
-                  <span className={`badge recognition-badge recognition-${recognitionStatus}`}>
-                    {formatRecognitionStatusUk(recognitionStatus)}
+            <div className={`card props-card ${selectedElement || showAddNoteForm ? '' : 'is-empty'}`}>
+              <div className="props-header">
+                <h3>{showAddNoteForm && !selectedElement ? 'Додати ноту' : 'Властивості'}</h3>
+                {selectedElement && (
+                  <span className="tag">
+                    {selectedElement.kind === 'rest'
+                      ? 'ПАУЗА'
+                      : selectedElement.kind === 'chord'
+                        ? 'АКОРД'
+                        : 'НОТА'}
                   </span>
-                </div>
+                )}
               </div>
 
+              {selectedElement ? (
+                <form onSubmit={handleApplyElementProperties} className="props-form">
+                  <div className="muted-text">Обрано: {selectedElement.id}</div>
+
+                  {selectedElement.kind !== 'rest' && (
+                    <>
+                      <div className="property-field">
+                        <label className="field-label" htmlFor="property-pitch">Висота</label>
+                        <select
+                          id="property-pitch"
+                          className="input"
+                          value={propPitch}
+                          onChange={(e) => setPropPitch(e.target.value)}
+                        >
+                          {PITCHES.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="property-field">
+                        <label className="field-label" htmlFor="property-octave">Октава</label>
+                        <select
+                          id="property-octave"
+                          className="input"
+                          value={propOctave}
+                          onChange={(e) => setPropOctave(Number(e.target.value))}
+                        >
+                          {OCTAVES.map((oct) => (
+                            <option key={oct} value={oct}>
+                              {oct}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="property-field">
+                        <label className="field-label" htmlFor="property-accidental">Альтерація</label>
+                        <select
+                          id="property-accidental"
+                          className="input"
+                          value={propAccidental}
+                          onChange={(e) => setPropAccidental(e.target.value)}
+                        >
+                          {ACCIDENTALS.map((acc) => (
+                            <option key={acc.value} value={acc.value}>
+                              {acc.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="property-duration">Тривалість</label>
+                    <select
+                      id="property-duration"
+                      className="input"
+                      value={propDuration}
+                      onChange={(e) => setPropDuration(Number(e.target.value))}
+                    >
+                      {DURATIONS.map((d) => (
+                        <option key={d.value} value={d.value}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button type="submit" className="btn btn-primary" disabled={busy || !scoreId}>
+                    {busy ? 'Збереження…' : 'Застосувати зміни'}
+                  </button>
+                </form>
+              ) : (
+                showAddNoteForm ? null : <p className="muted-text">Виберіть ноту на аркуші, щоб змінити її.</p>
+              )}
+
+              {showAddNoteForm && (
+                <form onSubmit={handleAddNote} className="props-form add-note-form">
+                  <h4>Додати ноту в партитуру</h4>
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-part">Партія</label>
+                    <select
+                      id="add-note-part"
+                      className="input"
+                      value={addPartId}
+                      onChange={(event) => {
+                        setAddPartId(event.target.value);
+                        const part = scoreNotation?.parts?.find(
+                          (item) => String(item.id) === event.target.value
+                        );
+                        setAddMeasureNumber(Number(part?.measures?.[0]?.number) || 1);
+                        setAddVoiceId('1');
+                        setAddPosition(findNextAvailablePosition(
+                          scoreNotation,
+                          event.target.value,
+                          Number(part?.measures?.[0]?.number) || 1,
+                          '1',
+                          addDuration,
+                        ));
+                      }}
+                      required
+                    >
+                      {addPartOptions.map((part) => (
+                        <option key={part.id} value={part.id}>{part.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-measure">Тактовий номер</label>
+                    <select
+                      id="add-note-measure"
+                      className="input"
+                      value={addMeasureNumber}
+                      onChange={(event) => {
+                        const measureNumber = Number(event.target.value);
+                        setAddMeasureNumber(measureNumber);
+                        setAddPosition(findNextAvailablePosition(
+                          scoreNotation,
+                          addPartId,
+                          measureNumber,
+                          addVoiceId,
+                          addDuration,
+                        ));
+                      }}
+                      required
+                    >
+                      {addMeasureOptions.map((measureNumber) => (
+                        <option key={measureNumber} value={measureNumber}>{measureNumber}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-voice">Голос</label>
+                    <select
+                      id="add-note-voice"
+                      className="input"
+                      value={addVoiceId}
+                      onChange={(event) => {
+                        setAddVoiceId(event.target.value);
+                        setAddPosition(findNextAvailablePosition(
+                          scoreNotation,
+                          addPartId,
+                          addMeasureNumber,
+                          event.target.value,
+                          addDuration,
+                        ));
+                      }}
+                    >
+                      {addVoiceOptions.map((voiceId) => (
+                        <option key={voiceId} value={voiceId}>{voiceId}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-position">
+                      Позиція в такті (чверті)
+                    </label>
+                    <input
+                      id="add-note-position"
+                      className="input"
+                      type="number"
+                      min="0"
+                      step="0.125"
+                      value={addPosition}
+                      onChange={(event) => setAddPosition(event.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-pitch">Нота</label>
+                    <select
+                      id="add-note-pitch"
+                      className="input"
+                      value={addPitch}
+                      onChange={(event) => setAddPitch(event.target.value)}
+                    >
+                      {PITCHES.map((pitch) => <option key={pitch} value={pitch}>{pitch}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-octave">Октава</label>
+                    <select
+                      id="add-note-octave"
+                      className="input"
+                      value={addOctave}
+                      onChange={(event) => setAddOctave(Number(event.target.value))}
+                    >
+                      {OCTAVES.map((octave) => (
+                        <option key={octave} value={octave}>{octave}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-accidental">Альтерація</label>
+                    <select
+                      id="add-note-accidental"
+                      className="input"
+                      value={addAccidental}
+                      onChange={(event) => setAddAccidental(event.target.value)}
+                    >
+                      {ACCIDENTALS.map((accidental) => (
+                        <option key={accidental.value} value={accidental.value}>
+                          {accidental.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="property-field">
+                    <label className="field-label" htmlFor="add-note-duration">Тривалість</label>
+                    <select
+                      id="add-note-duration"
+                      className="input"
+                      value={addDuration}
+                      onChange={(event) => setAddDuration(Number(event.target.value))}
+                    >
+                      {DURATIONS.map((duration) => (
+                        <option key={duration.value} value={duration.value}>
+                          {duration.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    Додати й зберегти ноту
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="card staff-card">
               {scoreNotation ? (
                 <ScoreRenderer
                   notation={scoreNotation}
@@ -1802,236 +2064,6 @@ export default function App() {
               )}
             </div>
 
-            <div className={`card props-card ${selectedElement || showAddNoteForm ? '' : 'is-empty'}`}>
-              <div className="props-header">
-                <h3>{showAddNoteForm && !selectedElement ? 'Додати ноту' : 'Властивості'}</h3>
-                {selectedElement && (
-                  <span className="tag">
-                    {selectedElement.kind === 'rest'
-                      ? 'ПАУЗА'
-                      : selectedElement.kind === 'chord'
-                        ? 'АКОРД'
-                        : 'НОТА'}
-                  </span>
-                )}
-              </div>
-
-              {selectedElement ? (
-                <form onSubmit={handleApplyElementProperties} className="props-form">
-                  <div className="muted-text">Обрано: {selectedElement.id}</div>
-
-                  {selectedElement.kind !== 'rest' && (
-                    <>
-                      <label className="field-label" htmlFor="property-pitch">Висота</label>
-                      <select
-                        id="property-pitch"
-                        className="input"
-                        value={propPitch}
-                        onChange={(e) => setPropPitch(e.target.value)}
-                      >
-                        {PITCHES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-
-                      <label className="field-label" htmlFor="property-octave">Октава</label>
-                      <select
-                        id="property-octave"
-                        className="input"
-                        value={propOctave}
-                        onChange={(e) => setPropOctave(Number(e.target.value))}
-                      >
-                        {OCTAVES.map((oct) => (
-                          <option key={oct} value={oct}>
-                            {oct}
-                          </option>
-                        ))}
-                      </select>
-
-                      <label className="field-label" htmlFor="property-accidental">Альтерація</label>
-                      <select
-                        id="property-accidental"
-                        className="input"
-                        value={propAccidental}
-                        onChange={(e) => setPropAccidental(e.target.value)}
-                      >
-                        {ACCIDENTALS.map((acc) => (
-                          <option key={acc.value} value={acc.value}>
-                            {acc.label}
-                          </option>
-                        ))}
-                      </select>
-                    </>
-                  )}
-
-                  <label className="field-label" htmlFor="property-duration">Тривалість</label>
-                  <select
-                    id="property-duration"
-                    className="input"
-                    value={propDuration}
-                    onChange={(e) => setPropDuration(Number(e.target.value))}
-                  >
-                    {DURATIONS.map((d) => (
-                      <option key={d.value} value={d.value}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button type="submit" className="btn btn-primary" disabled={busy || !scoreId}>
-                    {busy ? 'Збереження…' : 'Застосувати зміни'}
-                  </button>
-                </form>
-              ) : (
-                showAddNoteForm ? null : <p className="muted-text">Виберіть ноту на аркуші, щоб змінити її.</p>
-              )}
-
-              {showAddNoteForm && (
-                <form onSubmit={handleAddNote} className="props-form add-note-form">
-                  <h4>Додати ноту в партитуру</h4>
-                  <label className="field-label" htmlFor="add-note-part">Партія</label>
-                  <select
-                    id="add-note-part"
-                    className="input"
-                    value={addPartId}
-                    onChange={(event) => {
-                      setAddPartId(event.target.value);
-                      const part = scoreNotation?.parts?.find(
-                        (item) => String(item.id) === event.target.value
-                      );
-                      setAddMeasureNumber(Number(part?.measures?.[0]?.number) || 1);
-                      setAddVoiceId('1');
-                      setAddPosition(findNextAvailablePosition(
-                        scoreNotation,
-                        event.target.value,
-                        Number(part?.measures?.[0]?.number) || 1,
-                        '1',
-                        addDuration,
-                      ));
-                    }}
-                    required
-                  >
-                    {addPartOptions.map((part) => (
-                      <option key={part.id} value={part.id}>{part.name}</option>
-                    ))}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-measure">Тактовий номер</label>
-                  <select
-                    id="add-note-measure"
-                    className="input"
-                    value={addMeasureNumber}
-                    onChange={(event) => {
-                      const measureNumber = Number(event.target.value);
-                      setAddMeasureNumber(measureNumber);
-                      setAddPosition(findNextAvailablePosition(
-                        scoreNotation,
-                        addPartId,
-                        measureNumber,
-                        addVoiceId,
-                        addDuration,
-                      ));
-                    }}
-                    required
-                  >
-                    {addMeasureOptions.map((measureNumber) => (
-                      <option key={measureNumber} value={measureNumber}>{measureNumber}</option>
-                    ))}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-voice">Голос</label>
-                  <select
-                    id="add-note-voice"
-                    className="input"
-                    value={addVoiceId}
-                    onChange={(event) => {
-                      setAddVoiceId(event.target.value);
-                      setAddPosition(findNextAvailablePosition(
-                        scoreNotation,
-                        addPartId,
-                        addMeasureNumber,
-                        event.target.value,
-                        addDuration,
-                      ));
-                    }}
-                  >
-                    {addVoiceOptions.map((voiceId) => (
-                      <option key={voiceId} value={voiceId}>{voiceId}</option>
-                    ))}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-position">
-                    Позиція в такті (чверті)
-                  </label>
-                  <input
-                    id="add-note-position"
-                    className="input"
-                    type="number"
-                    min="0"
-                    step="0.125"
-                    value={addPosition}
-                    onChange={(event) => setAddPosition(event.target.value)}
-                    required
-                  />
-
-                  <label className="field-label" htmlFor="add-note-pitch">Нота</label>
-                  <select
-                    id="add-note-pitch"
-                    className="input"
-                    value={addPitch}
-                    onChange={(event) => setAddPitch(event.target.value)}
-                  >
-                    {PITCHES.map((pitch) => <option key={pitch} value={pitch}>{pitch}</option>)}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-octave">Октава</label>
-                  <select
-                    id="add-note-octave"
-                    className="input"
-                    value={addOctave}
-                    onChange={(event) => setAddOctave(Number(event.target.value))}
-                  >
-                    {OCTAVES.map((octave) => (
-                      <option key={octave} value={octave}>{octave}</option>
-                    ))}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-accidental">Альтерація</label>
-                  <select
-                    id="add-note-accidental"
-                    className="input"
-                    value={addAccidental}
-                    onChange={(event) => setAddAccidental(event.target.value)}
-                  >
-                    {ACCIDENTALS.map((accidental) => (
-                      <option key={accidental.value} value={accidental.value}>
-                        {accidental.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <label className="field-label" htmlFor="add-note-duration">Тривалість</label>
-                  <select
-                    id="add-note-duration"
-                    className="input"
-                    value={addDuration}
-                    onChange={(event) => setAddDuration(Number(event.target.value))}
-                  >
-                    {DURATIONS.map((duration) => (
-                      <option key={duration.value} value={duration.value}>
-                        {duration.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button type="submit" className="btn btn-primary" disabled={busy}>
-                    Додати й зберегти ноту
-                  </button>
-                </form>
-              )}
-            </div>
           </section>
 
           <section className="xml-card">
