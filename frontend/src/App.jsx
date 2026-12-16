@@ -39,7 +39,14 @@ function saveScoreRecord(record) {
   const updated = [nextItem, ...filtered];
 
   localStorage.setItem(SAVED_SCORES_STORAGE_KEY, JSON.stringify(updated));
+  return updated;
+}
 
+function persistSavedScoreTitle(id, title) {
+  const updated = getSavedScores().map((item) =>
+    item.id === id ? { ...item, title, updatedAt: new Date().toISOString() } : item
+  );
+  localStorage.setItem(SAVED_SCORES_STORAGE_KEY, JSON.stringify(updated));
   return updated;
 }
 
@@ -104,6 +111,17 @@ function formatExportStatusUk(status) {
   return 'Невідомо';
 }
 
+function formatUpdatedDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('uk-UA', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
 function localizeSystemMessage(rawMessage, fallbackUk = 'Сталася помилка запиту') {
   const text = String(rawMessage || '').trim();
   if (!text) return fallbackUk;
@@ -142,11 +160,11 @@ function localizeSystemMessage(rawMessage, fallbackUk = 'Сталася поми
 function getApiErrorMessage(error, fallback) {
   console.error('NoteFlow request failed:', error);
   const detail = error?.data?.detail;
-  if (typeof detail === 'string') return detail;
+  if (typeof detail === 'string') return localizeSystemMessage(detail, fallback);
   if (Array.isArray(detail)) {
     return detail.map((item) => {
       const field = Array.isArray(item?.loc) ? item.loc.slice(-1)[0] : '';
-      return field ? `${field}: ${item.msg || 'invalid value'}` : item.msg || 'Invalid request';
+      return field ? `${field}: ${localizeSystemMessage(item.msg, 'Недійсне значення')}` : localizeSystemMessage(item.msg, 'Неприпустимий запит');
     }).join('; ');
   }
   return localizeSystemMessage(error?.message, fallback);
@@ -380,7 +398,7 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
 }
 
 function buildMusicXmlFromElements(title, elements) {
-  const safeTitle = (title || 'Score').replace(/[<>&"]/g, '');
+  const safeTitle = (title || 'Партитура').replace(/[<>&"]/g, '');
   const byMeasure = new Map();
 
   for (const el of elements) {
@@ -551,6 +569,12 @@ export default function App() {
   const [statusBanner, setStatusBanner] = useState('');
   const [errorBanner, setErrorBanner] = useState('');
   const [busy, setBusy] = useState(false);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [renamingId, setRenamingId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
 
   const revisionRef = useRef(1);
   const mutationInFlightRef = useRef(false);
@@ -655,6 +679,101 @@ export default function App() {
       setActiveArchiveId('');
     }
     setStatusBanner('Запис видалено зі збережених.');
+  }
+
+  function openRenameDialog(score) {
+    setRenameTarget(score);
+    setRenameValue(score.title || '');
+    setRenameError('');
+  }
+
+  function cancelRenameDialog() {
+    if (renamingId) return;
+    setRenameTarget(null);
+    setRenameValue('');
+    setRenameError('');
+  }
+
+  async function handleRenameScore(event) {
+    event.preventDefault();
+    const nextTitle = renameValue.trim();
+    if (!nextTitle) {
+      setRenameError('Введіть назву партитури.');
+      return;
+    }
+    if (nextTitle.length > 255) {
+      setRenameError('Назва може містити не більше 255 символів.');
+      return;
+    }
+    if (!renameTarget?.id) return;
+
+    setRenamingId(renameTarget.id);
+    setRenameError('');
+    try {
+      if (renameTarget.local) {
+        const updated = persistSavedScoreTitle(renameTarget.id, nextTitle);
+        setSavedScores(updated);
+        if (activeArchiveId === renameTarget.id) setScoreTitle(nextTitle);
+        setRenameTarget(null);
+        setRenameValue('');
+        setStatusBanner(`Партитуру перейменовано на «${nextTitle}».`);
+        return;
+      }
+
+      const updated = await noteflowService.updateScore(renameTarget.id, { title: nextTitle });
+      setServerScores((current) =>
+        current.map((score) => score.id === updated.id ? updated : score)
+      );
+      if (scoreId === updated.id) setScoreTitle(updated.title);
+      setSavedScores((current) => {
+        const nextSavedScores = current.map((item) =>
+          item.scoreId === updated.id
+            ? { ...item, title: updated.title, updatedAt: new Date().toISOString() }
+            : item
+        );
+        localStorage.setItem(SAVED_SCORES_STORAGE_KEY, JSON.stringify(nextSavedScores));
+        return nextSavedScores;
+      });
+      setRenameTarget(null);
+      setRenameValue('');
+      setStatusBanner(`Партитуру перейменовано на «${updated.title}».`);
+    } catch (error) {
+      setRenameError(getApiErrorMessage(error, 'Не вдалося перейменувати партитуру.'));
+    } finally {
+      setRenamingId('');
+    }
+  }
+
+  function openDeleteDialog(score) {
+    setDeleteTarget(score);
+  }
+
+  function cancelDeleteDialog() {
+    if (deletingId) return;
+    setDeleteTarget(null);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget?.id || deletingId) return;
+    setDeletingId(deleteTarget.id);
+    try {
+      await noteflowService.deleteScore(deleteTarget.id);
+      setServerScores((current) => current.filter((score) => score.id !== deleteTarget.id));
+      setSavedScores((current) =>
+        current.filter((item) => item.scoreId !== deleteTarget.id)
+      );
+      if (scoreId === deleteTarget.id) {
+        setScoreId('');
+        setActiveArchiveId('');
+      }
+      setStatusBanner(`Партитуру «${deleteTarget.title}» видалено.`);
+      setDeleteTarget(null);
+    } catch (error) {
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося видалити партитуру.'));
+      setDeleteTarget(null);
+    } finally {
+      setDeletingId('');
+    }
   }
 
   const selectedElement = useMemo(
@@ -820,19 +939,19 @@ export default function App() {
       if (Number(notation.revision) === Number(content.revision)) break;
     }
     if (Number(notation?.revision) !== Number(content?.revision)) {
-      throw new Error('The score changed while it was loading. Please retry.');
+      throw new Error('Партитуру змінено під час завантаження. Спробуйте ще раз.');
     }
     if (loadId !== scoreLoadRef.current) return false;
 
     const parsedElements = extractElementsFromNotation(notation);
     if (!Array.isArray(parsedElements)) {
-      throw new Error('The score notation endpoint returned no supported musical elements.');
+      throw new Error('Служба нотного запису не повернула підтримувані музичні елементи.');
     }
 
     const nextTitle = notation.title || scoreTitle;
     const nextXml = extractXmlFromPayload(content);
     if (!nextXml) {
-      throw new Error('The score content endpoint returned no MusicXML.');
+      throw new Error('Служба вмісту партитури не повернула MusicXML.');
     }
     setScoreNotation(notation);
     revisionRef.current = Number(content.revision);
@@ -903,7 +1022,7 @@ export default function App() {
     setErrorBanner('');
     try {
       const current = await createHistoryCheckpoint(
-        direction === 'undo' ? 'Before undo' : 'Before redo'
+        direction === 'undo' ? 'Перед скасуванням дії' : 'Перед повторенням дії'
       );
       const target = sourceStack[sourceStack.length - 1];
       await noteflowService.restoreVersion(scoreId, target.id, {
@@ -934,7 +1053,7 @@ export default function App() {
       await loadScoreState(targetScoreId, preferredSelectionId);
       return true;
     } catch (error) {
-      setErrorBanner(getApiErrorMessage(error, 'Could not refresh the latest score state.'));
+      setErrorBanner(getApiErrorMessage(error, 'Не вдалося оновити актуальний стан партитури.'));
       return false;
     }
   }
@@ -1012,7 +1131,7 @@ export default function App() {
       const imported = await noteflowService.importScore({ recognition_id: recId });
       const importedScoreId = extractScoreIdFromPayload(imported);
       if (!importedScoreId) {
-        throw new Error('Score import did not return a backend score ID.');
+        throw new Error('Імпорт партитури не повернув ідентифікатор партитури сервера.');
       }
       setScoreId(importedScoreId);
       setActiveArchiveId('');
@@ -1045,7 +1164,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
-      const historyCheckpoint = await createHistoryCheckpoint('Before adding a note');
+      const historyCheckpoint = await createHistoryCheckpoint('Перед додаванням ноти');
       const response = await noteflowService.addNote(scoreId, {
         expected_revision: revisionRef.current,
         measure_number: Number(addMeasureNumber),
@@ -1088,7 +1207,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
-      const historyCheckpoint = await createHistoryCheckpoint('Before adding a rest');
+      const historyCheckpoint = await createHistoryCheckpoint('Перед додаванням паузи');
       const measureNumber = elements.length > 0
         ? Math.max(...elements.map((e) => Number(e.measure_number) || 1))
         : 1;
@@ -1126,7 +1245,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
-      const historyCheckpoint = await createHistoryCheckpoint('Before deleting an element');
+      const historyCheckpoint = await createHistoryCheckpoint('Перед видаленням елемента');
       const response =
         selectedElement?.kind === 'rest'
           ? await noteflowService.deleteRest(scoreId, selectedElementId, revisionRef.current)
@@ -1165,7 +1284,7 @@ export default function App() {
     setBusy(true);
     setErrorBanner('');
     try {
-      const historyCheckpoint = await createHistoryCheckpoint('Before updating an element');
+      const historyCheckpoint = await createHistoryCheckpoint('Перед оновленням елемента');
       const response = selectedElement.kind === 'rest'
         ? await noteflowService.updateRest(scoreId, selectedElementId, {
             expected_revision: revisionRef.current,
@@ -1218,7 +1337,7 @@ export default function App() {
     try {
       await noteflowService.createVersion(scoreId, {
         expected_revision: revisionRef.current,
-        description: `Saved by NoteFlow at revision ${revisionRef.current}`,
+        description: `Збережено NoteFlow, ревізія ${revisionRef.current}`,
       });
       setServerScores(await noteflowService.listScores());
       setErrorBanner('');
@@ -1239,7 +1358,7 @@ export default function App() {
       }
       const version = await noteflowService.createVersion(scoreId, {
         expected_revision: revision,
-        description: `Saved by NoteFlow at revision ${revision}`,
+        description: `Збережено NoteFlow, ревізія ${revision}`,
       });
       const exp = await noteflowService.createExport(scoreId, { format: 'musicxml' });
       setExportJob(exp);
@@ -1264,17 +1383,17 @@ export default function App() {
       setExportJob(exp);
       for (let attempt = 0; exp.status === 'processing' || exp.status === 'pending'; attempt += 1) {
         if (attempt >= 60) {
-          throw new Error('Export did not finish in time. Check its status and try again.');
+          throw new Error('Експорт не завершився вчасно. Перевірте статус і спробуйте ще раз.');
         }
         await new Promise((resolve) => setTimeout(resolve, 1000));
         exp = await noteflowService.getExportStatus(exp.id);
         setExportJob(exp);
       }
       if (exp.status === 'failed') {
-        throw new Error(exp.error_message || `The ${format} export failed.`);
+        throw new Error(exp.error_message || `Експорт у форматі ${format} завершився помилкою.`);
       }
       if (exp.status !== 'completed' || !exp.id) {
-        throw new Error(`Unexpected export status: ${exp.status}`);
+        throw new Error(`Неочікуваний статус експорту: ${exp.status}`);
       }
       await noteflowService.downloadExport(exp.id, format);
       setStatusBanner(`Експорт ${format.toUpperCase()} створено.`);
@@ -1298,20 +1417,20 @@ export default function App() {
     };
 
     return (
-      <main className="auth-page" lang="en">
+      <main className="auth-page" lang="uk">
         <section className="auth-card" aria-labelledby="auth-heading">
           <button type="button" className="auth-brand" onClick={() => navigateTo('/')}>
             <span aria-hidden="true">♫</span> NoteFlow
           </button>
-          <p className="auth-eyebrow">{isRegisterRoute ? 'YOUR MUSIC WORKSPACE' : 'WELCOME BACK'}</p>
-          <h1 id="auth-heading">{isRegisterRoute ? 'Create your account' : 'Log in to NoteFlow'}</h1>
+          <p className="auth-eyebrow">{isRegisterRoute ? 'ВАШ МУЗИЧНИЙ РОБОЧИЙ ПРОСТІР' : 'З ПОВЕРНЕННЯМ'}</p>
+          <h1 id="auth-heading">{isRegisterRoute ? 'Створіть обліковий запис' : 'Увійдіть до NoteFlow'}</h1>
           <p className="auth-intro">
-            {isRegisterRoute ? 'Save scores and pick up where your music left off.' : 'Continue working on your scores.'}
+            {isRegisterRoute ? 'Зберігайте партитури й продовжуйте з того місця, де зупинились.' : 'Продовжуйте працювати над партитурами.'}
           </p>
           <form className="auth-form" onSubmit={submitAuth}>
             {isRegisterRoute && (
               <label>
-                Name
+                Ім’я
                 <input
                   className="input"
                   type="text"
@@ -1323,7 +1442,7 @@ export default function App() {
               </label>
             )}
             <label>
-              Email
+              Ел. пошта
               <input
                 className="input"
                 type="email"
@@ -1334,7 +1453,7 @@ export default function App() {
               />
             </label>
             <label>
-              Password
+              Пароль
               <input
                 className="input"
                 type="password"
@@ -1346,16 +1465,16 @@ export default function App() {
             </label>
             {errorBanner && <p className="auth-error" role="alert">{errorBanner}</p>}
             <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
-              {busy ? 'Please wait…' : isRegisterRoute ? 'Create account' : 'Log in'}
+              {busy ? 'Зачекайте…' : isRegisterRoute ? 'Створити обліковий запис' : 'Увійти'}
             </button>
           </form>
           <p className="auth-switch">
-            {isRegisterRoute ? 'Already have an account?' : 'New to NoteFlow?'}{' '}
+            {isRegisterRoute ? 'Вже маєте обліковий запис?' : 'Вперше у NoteFlow?'}{' '}
             <button type="button" onClick={() => navigateTo(isRegisterRoute ? '/login' : '/register')}>
-              {isRegisterRoute ? 'Log in' : 'Sign up'}
+              {isRegisterRoute ? 'Увійти' : 'Зареєструватися'}
             </button>
           </p>
-          <button type="button" className="auth-back" onClick={() => navigateTo('/')}>← Back to NoteFlow</button>
+          <button type="button" className="auth-back" onClick={() => navigateTo('/')}>← Назад до NoteFlow</button>
         </section>
       </main>
     );
@@ -1395,7 +1514,7 @@ export default function App() {
         </div>
 
         <div className="meta-pills">
-          {scoreId && <span className="meta-pill">Ревізія {revision}</span>}
+          
           {isAuthenticated ? (
             <button type="button" className="btn btn-secondary account-action" onClick={handleLogout} disabled={busy}>
               Вийти
@@ -1425,41 +1544,136 @@ export default function App() {
       )}
 
       {route === '/saved' ? (
-        <section className="card">
-          <h2>Збережені партитури</h2>
+        <section className="card saved-scores-card">
+          <div className="saved-scores-heading">
+            <h2>Збережені партитури</h2>
+            {serverScores.length > 0 && (
+              <span className="muted-text">{serverScores.length} партитур</span>
+            )}
+          </div>
           {!isAuthenticated ? (
             <p className="muted-text">Увійдіть, щоб переглянути збережені партитури.</p>
           ) : visibleSavedScores.length === 0 && serverScores.length === 0 ? (
-            <p className="muted-text">Збережених партитур поки немає.</p>
+            <div className="saved-empty-state">
+              <span className="saved-empty-icon" aria-hidden="true">♫</span>
+              <strong>Поки немає збережених партитур</strong>
+              <p className="muted-text">Розпізнайте партитуру або збережіть поточну версію в редакторі.</p>
+              <button type="button" className="btn btn-primary" onClick={() => navigateTo('/create')}>
+                Перейти до редактора
+              </button>
+            </div>
           ) : (
             <div className="saved-list">
               {serverScores.filter((score) => !visibleSavedScores.some((item) => item.scoreId === score.id)).map((score) => (
                 <div key={score.id} className="saved-item">
-                  <div>
+                  <div className="saved-item-main">
                     <strong>{score.title}</strong>
-                    <div className="muted-text">Ревізія: {score.draft_revision}</div>
-                  </div>
-                  <button type="button" className="btn btn-primary" onClick={() => handleOpenSavedScore({
-                    id: `server-${score.id}`, scoreId: score.id, title: score.title, revision: score.draft_revision,
-                  })}>Відкрити</button>
-                </div>
-              ))}
-              {visibleSavedScores.map((item) => (
-                <div key={item.id} className="saved-item">
-                  <div>
-                    <strong>{item.title}</strong>
-                    <div className="muted-text">
-                      Елементів: {item.elements?.length || 0} · Ревізія: {item.revision || 1}
+                    <div className="saved-item-meta">
+                      {formatUpdatedDate(score.updated_at) && (
+                        <span>Оновлено: {formatUpdatedDate(score.updated_at)}</span>
+                      )}
+                      <span>Ревізія: {score.draft_revision}</span>
                     </div>
                   </div>
                   <div className="saved-actions">
                     <button
                       type="button"
                       className="btn btn-primary"
+                      title="Відкрити партитуру в редакторі"
+                      disabled={Boolean(deletingId) || Boolean(renamingId)}
+                      onClick={() => handleOpenSavedScore({
+                        id: `server-${score.id}`, scoreId: score.id, title: score.title, revision: score.draft_revision,
+                      })}
+                    >
+                      Відкрити
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      title="Перейменувати партитуру"
+                      disabled={Boolean(deletingId) || Boolean(renamingId)}
+                      onClick={() => openRenameDialog(score)}
+                    >
+                      Перейменувати
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      title="Видалити партитуру"
+                      disabled={Boolean(deletingId) || Boolean(renamingId)}
+                      onClick={() => openDeleteDialog({ id: score.id, title: score.title })}
+                    >
+                      Видалити
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {visibleSavedScores.map((item) => (
+                <div key={item.id} className="saved-item">
+                  <div className="saved-item-main">
+                    <strong>{item.title}</strong>
+                    <div className="saved-item-meta">
+                      {item.updatedAt && formatUpdatedDate(item.updatedAt) && (
+                        <span>Оновлено: {formatUpdatedDate(item.updatedAt)}</span>
+                      )}
+                      {item.elements?.length > 0 && (
+                        <span>Елементів: {item.elements.length}</span>
+                      )}
+                      <span>Ревізія: {item.revision || 1}</span>
+                    </div>
+                  </div>
+                  <div className="saved-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      title="Відкрити партитуру в редакторі"
+                      disabled={Boolean(deletingId) || Boolean(renamingId)}
                       onClick={() => handleOpenSavedScore(item)}
                     >
                       Відкрити
                     </button>
+                    {item.scoreId ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        title="Перейменувати партитуру"
+                        disabled={Boolean(deletingId) || Boolean(renamingId)}
+                        onClick={() => openRenameDialog({
+                          id: item.scoreId,
+                          title: item.title,
+                        })}
+                      >
+                        Перейменувати
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        title="Перейменувати партитуру"
+                        disabled={Boolean(deletingId) || Boolean(renamingId)}
+                        onClick={() => openRenameDialog({
+                          id: item.id,
+                          title: item.title,
+                          local: true,
+                        })}
+                      >
+                        Перейменувати
+                      </button>
+                    )}
+                    {item.scoreId ? (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        title="Видалити партитуру"
+                        disabled={Boolean(deletingId) || Boolean(renamingId)}
+                        onClick={() => openDeleteDialog({
+                          id: item.scoreId,
+                          title: item.title,
+                        })}
+                      >
+                        Видалити
+                      </button>
+                    ) : (
                     <button
                       type="button"
                       className="btn btn-danger"
@@ -1467,9 +1681,58 @@ export default function App() {
                     >
                       Видалити
                     </button>
+                    )}
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {renameTarget && (
+            <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+              if (event.target === event.currentTarget) cancelRenameDialog();
+            }}>
+              <form className="score-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={handleRenameScore}>
+                <h3 id="rename-title">Перейменувати партитуру</h3>
+                <label className="field-label" htmlFor="score-name">Назва партитури</label>
+                <input
+                  id="score-name"
+                  className="input"
+                  value={renameValue}
+                  maxLength={255}
+                  autoFocus
+                  onChange={(event) => setRenameValue(event.target.value)}
+                />
+                {renameError && <p className="dialog-error" role="alert">{renameError}</p>}
+                <div className="dialog-actions">
+                  <button type="button" className="btn btn-secondary" disabled={Boolean(renamingId)} onClick={cancelRenameDialog}>
+                    Скасувати
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={Boolean(renamingId)}>
+                    {renamingId ? 'Збереження...' : 'Зберегти'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+          {deleteTarget && (
+            <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+              if (event.target === event.currentTarget) cancelDeleteDialog();
+            }}>
+              <div className="score-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+                <h3 id="delete-title">Видалити партитуру?</h3>
+                <p>
+                  Ви впевнені, що хочете видалити <strong>{deleteTarget.title}</strong>?
+                  Усі її версії та пов’язані експортні записи буде видалено.
+                </p>
+                <div className="dialog-actions">
+                  <button type="button" className="btn btn-secondary" disabled={Boolean(deletingId)} onClick={cancelDeleteDialog}>
+                    Скасувати
+                  </button>
+                  <button type="button" className="btn btn-danger" disabled={Boolean(deletingId)} onClick={handleConfirmDelete}>
+                    {deletingId ? 'Видалення...' : 'Видалити'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </section>

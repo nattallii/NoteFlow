@@ -21,10 +21,10 @@ function createTickables(elements, clef, Vex) {
     let cursor = 0
     for (const element of voiceElements.sort((left, right) => left.offset - right.offset)) {
       if (!Number.isFinite(element.offset) || element.offset < 0 || element.quarterLength <= 0) {
-        throw new Error(`Invalid rhythm for notation element ${element.id}.`)
+        throw new Error(`Неприпустимий ритм елемента нотації ${element.id}.`)
       }
       if (element.offset < cursor - 0.0001) {
-        throw new Error(`Overlapping notes in one voice are not supported (${element.id}).`)
+        throw new Error(`Накладені ноти в одному голосі не підтримуються (${element.id}).`)
       }
       for (const duration of splitGap(element.offset - cursor)) {
         tickables.push(new Vex.GhostNote(duration))
@@ -41,7 +41,7 @@ function createTickables(elements, clef, Vex) {
       element.accidentals.forEach((accidental, index) => {
         if (accidental) {
           if (!ACCIDENTALS.has(accidental)) {
-            throw new Error(`Unsupported accidental "${accidental}" on ${element.id}.`)
+            throw new Error(`Непідтримувана альтерація "${accidental}" у елементі ${element.id}.`)
           }
           note.addModifier(new Vex.Accidental(accidental), index)
         }
@@ -214,7 +214,7 @@ function ScoreRenderer({ notation, selectedElementId, onSelectElement }) {
         container.style.visibility = 'hidden'
         errorElement.textContent = error instanceof Error
           ? error.message
-          : 'The score could not be rendered.'
+          : 'Не вдалося відобразити партитуру.'
         errorElement.hidden = false
       }
     }
@@ -235,11 +235,11 @@ function ScoreRenderer({ notation, selectedElementId, onSelectElement }) {
         className="score-scroll"
         ref={containerRef}
         onClick={handleCanvasClick}
-        aria-label="Recognized sheet music"
+        aria-label="Розпізнаний нотний аркуш"
       />
       <p className="score-note">
-        The original MusicXML remains stored with the score. Editorial marks and advanced notation
-        not represented by the notation API are not drawn here.
+        Оригінальний MusicXML зберігається разом із партитурою. Редакторські позначки та складна
+        нотація, які не підтримує API нотного запису, тут не відображаються.
       </p>
     </div>
   )

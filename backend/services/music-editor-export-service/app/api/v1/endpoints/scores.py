@@ -17,6 +17,7 @@ from app.schemas.score import (
     RestUpdateRequest,
     ScoreContentResponse,
     ScoreResponse,
+    ScoreUpdateRequest,
     NotationResponse,
 )
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
@@ -104,6 +105,21 @@ async def get_score(
     return await owned_score(ScoreService(db), score_id, principal)
 
 
+@router.patch("/{score_id}", response_model=ScoreResponse)
+async def update_score(
+    score_id: uuid.UUID,
+    payload: ScoreUpdateRequest,
+    principal=Depends(get_current_principal),
+    db: AsyncSession = Depends(get_db),
+):
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Score name must not be empty")
+    service = ScoreService(db)
+    score = await owned_score(service, score_id, principal, for_update=True)
+    return await service.rename_score(score, title)
+
+
 @router.get("/{score_id}/content", response_model=ScoreContentResponse)
 async def get_content(
     score_id: uuid.UUID,
@@ -138,7 +154,7 @@ async def delete_score(
     db: AsyncSession = Depends(get_db),
 ):
     service = ScoreService(db)
-    score = await owned_score(service, score_id, principal)
+    score = await owned_score(service, score_id, principal, for_update=True)
     await service.delete_score(score)
 
 

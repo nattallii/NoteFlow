@@ -80,6 +80,17 @@ export const noteflowService = {
   listScores() {
     return apiRequest(`${API_PREFIX}/scores`);
   },
+  updateScore(scoreId, payload) {
+    return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  deleteScore(scoreId) {
+    return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}`, {
+      method: 'DELETE',
+    });
+  },
 
   // --- Партитура та редагування елементів ---
   getScoreNotation(scoreId) {

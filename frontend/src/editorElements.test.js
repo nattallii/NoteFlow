@@ -46,7 +46,7 @@ test('keeps octave zero when adapting backend notes for the editor', () => {
 test('converts MusicXML division units to quarter-note durations', () => {
   assert.equal(durationFromDivisions('6', 4), 1.5)
   assert.equal(durationFromDivisions('2', 4), 0.5)
-  assert.throws(() => durationFromDivisions('', 4), /Invalid MusicXML duration/)
+  assert.throws(() => durationFromDivisions('', 4), /Неприпустима тривалість/)
 })
 
 test('sends only changed properties and preserves a chord tone accidental on pitch edits', () => {

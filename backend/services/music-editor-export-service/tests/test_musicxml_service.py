@@ -14,6 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.core.config import settings
 from app.models.score import Score, ScoreVersion
+from app.models.export import ExportJob
 from app.schemas.score import NotationNote
 from app.services.export_service import ExportService
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
@@ -833,6 +834,98 @@ async def test_pdf_export_uses_latest_draft_and_downloads_completed_job(monkeypa
             )
             assert download_response.status_code == 200
             assert download_response.content.startswith(b"%PDF-")
+    finally:
+        app.dependency_overrides.clear()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_score_rename_delete_and_export_cleanup_preserve_ownership(tmp_path):
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override_db():
+        async with session_factory() as session:
+            yield session
+
+    async def override_principal():
+        return {"kind": "user", "user_id": 42, "token": "test"}
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_principal] = override_principal
+    try:
+        async with session_factory() as db:
+            score = await ScoreService(db).create_score(
+                user_id=42,
+                project_id=None,
+                recognition_result_id=uuid.uuid4(),
+                musicxml=MUSICXML,
+                title="Original name",
+            )
+            export_file = tmp_path / "export.musicxml"
+            export_file.write_text(MUSICXML, encoding="utf-8")
+            db.add(ExportJob(
+                score_id=score.id,
+                version_id=score.current_version_id,
+                user_id=42,
+                format="musicxml",
+                status="completed",
+                storage_path=str(export_file),
+            ))
+            await db.commit()
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            renamed = await client.patch(
+                f"/api/v1/scores/{score.id}",
+                json={"title": "  Renamed score  "},
+            )
+            assert renamed.status_code == 200, renamed.text
+            assert renamed.json()["title"] == "Renamed score"
+
+            empty = await client.patch(
+                f"/api/v1/scores/{score.id}",
+                json={"title": "   "},
+            )
+            assert empty.status_code == 422
+
+            deleted = await client.delete(f"/api/v1/scores/{score.id}")
+            assert deleted.status_code == 204
+
+        assert not export_file.exists()
+
+        async with session_factory() as db:
+            assert await db.get(Score, score.id) is None
+            export_count = await db.execute(
+                ExportJob.__table__.select().where(ExportJob.score_id == score.id)
+            )
+            assert export_count.first() is None
+
+            other_score = await ScoreService(db).create_score(
+                user_id=99,
+                project_id=None,
+                recognition_result_id=uuid.uuid4(),
+                musicxml=MUSICXML,
+                title="Other user's score",
+            )
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            unauthorized = await client.patch(
+                f"/api/v1/scores/{other_score.id}",
+                json={"title": "Should fail"},
+            )
+            assert unauthorized.status_code == 403
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()

@@ -75,20 +75,20 @@ export function toVexNoteKey(value, fallbackOctave, explicitAccidental = null) {
     .replace(/([A-Ga-g])flat(-?\d+)?$/i, '$1b$2')
   const match = /^([A-Ga-g])(##|bb|#|b|--|-)?(-?\d+)?$/.exec(normalizedValue)
   if (!match) {
-    throw new Error(`Unsupported pitch in recognized score: ${value || '(empty)'}`)
+    throw new Error(`Непідтримувана висота ноти в розпізнаній партитурі: ${value || '(порожньо)'}`)
   }
 
   const embeddedAccidental = (match[2] ?? '').replaceAll('-', 'b')
   const octave = match[3] ?? fallbackOctave
   if (octave === undefined || octave === null || !Number.isInteger(Number(octave))) {
-    throw new Error(`Recognized pitch is missing an octave: ${value}`)
+    throw new Error(`Для розпізнаної висоти ноти не вказано октаву: ${value}`)
   }
   const accidentalValue = embeddedAccidental || explicitAccidental
   const accidental = accidentalValue
     ? ACCIDENTAL_ALIASES[String(accidentalValue).toLowerCase()]
     : null
   if (accidentalValue && !accidental) {
-    throw new Error(`Unsupported accidental in recognized score: ${accidentalValue}`)
+    throw new Error(`Непідтримуваний знак альтерації в розпізнаній партитурі: ${accidentalValue}`)
   }
   return {
     key: `${match[1].toLowerCase()}/${Number(octave)}`,
@@ -98,7 +98,7 @@ export function toVexNoteKey(value, fallbackOctave, explicitAccidental = null) {
 
 function parseElement(element) {
   if (!element.id || !element.type || !DURATION_TOKENS[element.type]) {
-    throw new Error(`Unsupported notation element or duration: ${element.id || '(missing id)'}`)
+    throw new Error(`Непідтримуваний елемент нотації або тривалість: ${element.id || '(ID відсутній)'}`)
   }
 
   const duration = `${DURATION_TOKENS[element.type]}${element.dotted ? 'd' : ''}`
@@ -119,7 +119,7 @@ function parseElement(element) {
   }
 
   if (element.kind !== 'note' && element.kind !== 'chord') {
-    throw new Error(`Unsupported notation element kind: ${element.kind}`)
+    throw new Error(`Непідтримуваний тип елемента нотації: ${element.kind}`)
   }
   const pitches = element.kind === 'chord'
     ? (element.pitch ?? '').split('.').map((pitch, index) => (
@@ -148,14 +148,14 @@ function parseElement(element) {
 
 export function prepareNotation(notation) {
   if (!notation || !Array.isArray(notation.parts) || notation.parts.length === 0) {
-    throw new Error('The imported score contains no parts to render.')
+    throw new Error('Імпортована партитура не містить партій для відображення.')
   }
 
   let noteCount = 0
   const seenElementIds = new Set()
   const parts = notation.parts.map((part) => {
     if (!Array.isArray(part.measures) || part.measures.length === 0) {
-      throw new Error(`Part "${part.name || part.id}" contains no measures.`)
+      throw new Error(`Партія "${part.name || part.id}" не містить тактів.`)
     }
     return {
       id: part.id,
@@ -163,10 +163,10 @@ export function prepareNotation(notation) {
       measures: part.measures.map((measure) => {
         const clef = CLEFS[measure.clef]
         if (!clef) {
-          throw new Error(`Unsupported or missing clef in measure ${measure.number}.`)
+          throw new Error(`Непідтримуваний або відсутній ключ у такті ${measure.number}.`)
         }
         if (!Array.isArray(measure.elements)) {
-          throw new Error(`Measure ${measure.number} has invalid notation data.`)
+          throw new Error(`Такт ${measure.number} містить неприпустимі дані нотації.`)
         }
         const elements = measure.elements
           .filter((element) => {
@@ -214,7 +214,7 @@ export function splitGap(quarterLength) {
   while (remaining > 0.0001) {
     const match = values.find(([value]) => value <= remaining + 0.0001)
     if (!match) {
-      throw new Error(`Unsupported rhythmic gap of ${quarterLength} quarter notes.`)
+      throw new Error(`Непідтримувана ритмічна пауза тривалістю ${quarterLength} чвертей.`)
     }
     gaps.push(match[1])
     remaining = Math.round((remaining - match[0]) * 10000) / 10000

@@ -24,7 +24,7 @@ export async function downloadApiFile(url, filename) {
     credentials: 'include',
   });
   if (!response.ok) {
-    throw new Error(`Download failed with HTTP status ${response.status}`);
+    throw new Error(`Не вдалося завантажити файл: HTTP-статус ${response.status}`);
   }
   const blob = await response.blob();
   const objectUrl = URL.createObjectURL(blob);
@@ -89,7 +89,7 @@ export async function apiRequest(url, options = {}) {
           ? data.detail.map((e) => e.msg || String(e)).join(', ')
           : typeof data === 'string' && data.trim()
             ? data.trim()
-            : `HTTP error ${response.status}`;
+            : `Помилка HTTP ${response.status}`;
     const err = new Error(message);
     err.status = response.status;
     err.data = data;

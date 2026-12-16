@@ -30,6 +30,10 @@ class ScoreContentResponse(BaseModel):
     element_id: str | None = None
 
 
+class ScoreUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
 class NoteUpdateRequest(BaseModel):
     expected_revision: int = Field(ge=1)
     pitch: str | None = None

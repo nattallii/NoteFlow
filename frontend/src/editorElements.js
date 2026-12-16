@@ -10,7 +10,7 @@ export function durationToType(quarterLength) {
 export function durationFromDivisions(duration, divisions) {
   const value = Number(duration);
   const unit = Number(divisions);
-  if (!(value > 0 && unit > 0)) throw new Error('Invalid MusicXML duration or divisions.');
+  if (!(value > 0 && unit > 0)) throw new Error('Неприпустима тривалість або кількість поділок у MusicXML.');
   return value / unit;
 }
 

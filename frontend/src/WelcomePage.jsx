@@ -5,43 +5,43 @@ const steps = [
   {
     number: '01',
     icon: 'upload',
-    title: 'Upload your sheet music',
-    description: 'Bring in a photo, image, or PDF that contains musical notation.',
+    title: 'Завантажте нотний запис',
+    description: 'Додайте фотографію, зображення або PDF із нотним записом.',
   },
   {
     number: '02',
     icon: 'edit',
-    title: 'Recognize and edit',
-    description: 'Turn the page into digital notation, then refine individual notes in the editor.',
+    title: 'Розпізнайте та редагуйте',
+    description: 'Перетворіть сторінку на цифрові ноти, а потім уточніть окремі ноти в редакторі.',
   },
   {
     number: '03',
     icon: 'export',
-    title: 'Export your score',
-    description: 'Save your work and download your finished score in a supported format.',
+    title: 'Експортуйте партитуру',
+    description: 'Збережіть роботу та завантажте готову партитуру у підтримуваному форматі.',
   },
 ];
 
 const features = [
   {
     icon: 'scan',
-    title: 'Optical music recognition',
-    description: 'Convert sheet music images and PDF files into digital notation.',
+    title: 'Оптичне розпізнавання нот',
+    description: 'Перетворюйте зображення нотних аркушів і PDF-файли на цифровий запис.',
   },
   {
     icon: 'edit',
-    title: 'Interactive music editor',
-    description: 'Select, add, update, and remove notes and rests directly in your score.',
+    title: 'Інтерактивний редактор музики',
+    description: 'Вибирайте, додавайте, змінюйте та видаляйте ноти й паузи безпосередньо в партитурі.',
   },
   {
     icon: 'export',
-    title: 'Multiple export formats',
-    description: 'Download your score as MusicXML, MIDI, or PDF.',
+    title: 'Кілька форматів експорту',
+    description: 'Завантажуйте партитуру у форматах MusicXML, MIDI або PDF.',
   },
   {
     icon: 'library',
-    title: 'Your saved scores',
-    description: 'Keep your scores in your account and return to them later.',
+    title: 'Збережені партитури',
+    description: 'Зберігайте партитури в обліковому записі та повертайтесь до них пізніше.',
   },
 ];
 
@@ -79,7 +79,7 @@ function Brand({ onClick }) {
         event.preventDefault();
         onClick();
       }}
-      aria-label="NoteFlow — home"
+      aria-label="NoteFlow — головна"
     >
       <span className="landing-brand-mark" aria-hidden="true">
         <svg viewBox="0 0 28 28" fill="none">
@@ -95,11 +95,11 @@ function Brand({ onClick }) {
 
 function ScoreIllustration() {
   return (
-    <div className="hero-art" aria-label="Illustration of sheet music becoming an editable digital score">
+    <div className="hero-art" aria-label="Ілюстрація перетворення нотного аркуша на редаговану цифрову партитуру">
       <div className="hero-orbit hero-orbit-one" />
       <div className="hero-orbit hero-orbit-two" />
       <div className="score-paper">
-        <div className="score-paper-top"><span>SONATA IN C</span><span>♪</span></div>
+        <div className="score-paper-top"><span>СОНАТА ДО МАЖОР</span><span>♪</span></div>
         <div className="score-staff">
           <span className="score-clef">𝄞</span>
           <div className="score-lines">
@@ -118,11 +118,11 @@ function ScoreIllustration() {
             <b className="note note-e">●</b><b className="note note-g">●</b>
           </div>
         </div>
-        <div className="score-paper-caption">Allegro con brio</div>
+        <div className="score-paper-caption">Алегро кон бріо</div>
       </div>
       <div className="convert-badge" aria-hidden="true"><span>✦</span></div>
       <div className="digital-card">
-        <div className="digital-card-head"><span className="digital-dot" /> Editable score</div>
+        <div className="digital-card-head"><span className="digital-dot" /> Редагована партитура</div>
         <div className="digital-staff">
           {[0, 1, 2, 3, 4].map((line) => <i key={line} />)}
           <b className="digital-note digital-note-a" /><b className="digital-note digital-note-b" />
@@ -146,30 +146,30 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
   }
 
   return (
-    <div className="landing-page" id="top" lang="en">
+    <div className="landing-page" id="top" lang="uk">
       <header className="landing-header">
         <div className="landing-header-inner">
           <Brand onClick={() => navigate('/')} />
           <button
             type="button"
             className="landing-menu-toggle"
-            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-label={menuOpen ? 'Закрити меню навігації' : 'Відкрити меню навігації'}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
           >
             <span /><span /><span />
           </button>
-          <nav className={`landing-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Main navigation">
-            <a href="#top" onClick={() => setMenuOpen(false)}>Home</a>
-            <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
-            <a href="#about" onClick={() => setMenuOpen(false)}>About</a>
+          <nav className={`landing-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Основна навігація">
+            <a href="#top" onClick={() => setMenuOpen(false)}>Головна</a>
+            <a href="#features" onClick={() => setMenuOpen(false)}>Можливості</a>
+            <a href="#about" onClick={() => setMenuOpen(false)}>Про нас</a>
             <div className="landing-nav-actions">
               {isAuthenticated ? (
-                <button type="button" className="landing-button landing-button-quiet" onClick={() => navigate('/create')}>Open workspace</button>
+                <button type="button" className="landing-button landing-button-quiet" onClick={() => navigate('/create')}>Відкрити робочий простір</button>
               ) : (
                 <>
-                  <button type="button" className="landing-button landing-button-quiet" onClick={() => navigate('/login')}>Log in</button>
-                  <button type="button" className="landing-button landing-button-primary landing-button-small" onClick={() => navigate('/register')}>Sign up</button>
+                  <button type="button" className="landing-button landing-button-quiet" onClick={() => navigate('/login')}>Увійти</button>
+                  <button type="button" className="landing-button landing-button-primary landing-button-small" onClick={() => navigate('/register')}>Зареєструватися</button>
                 </>
               )}
             </div>
@@ -181,16 +181,16 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
       <section className="landing-hero">
         <div className="landing-container hero-layout">
           <div className="hero-copy">
-            <div className="landing-eyebrow"><span /> SHEET MUSIC, REIMAGINED</div>
-            <h1>Turn your sheet music into <em>editable digital scores.</em></h1>
-            <p>NoteFlow helps musicians transform sheet music images and PDFs into digital notation. Recognize, edit, and export your scores — all in one place.</p>
+            <div className="landing-eyebrow"><span /> НОТНИЙ ЗАПИС ПО-НОВОМУ</div>
+            <h1>Перетворіть нотний запис на <em>редаговану цифрову партитуру.</em></h1>
+            <p>NoteFlow допомагає музикантам перетворювати зображення нот і PDF-файли на цифровий запис. Розпізнавайте, редагуйте та експортуйте партитури — все в одному місці.</p>
             <div className="hero-actions">
               <button type="button" className="landing-button landing-button-primary" onClick={() => navigate('/create')}>
-                Start recognizing <span aria-hidden="true">→</span>
+                Почати розпізнавання <span aria-hidden="true">→</span>
               </button>
-              <a className="landing-button landing-button-outline" href="#features">Explore NoteFlow <span aria-hidden="true">↓</span></a>
+              <a className="landing-button landing-button-outline" href="#features">Дізнатися про NoteFlow <span aria-hidden="true">↓</span></a>
             </div>
-            <div className="hero-trust"><span className="trust-check">✓</span> Create an account to start recognizing</div>
+            <div className="hero-trust"><span className="trust-check">✓</span> Створіть обліковий запис для розпізнавання</div>
           </div>
           <ScoreIllustration />
         </div>
@@ -199,9 +199,9 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
       <section className="landing-section how-section" aria-labelledby="how-heading">
         <div className="landing-container">
           <div className="section-heading">
-            <span className="landing-kicker">A SIMPLE WORKFLOW</span>
-            <h2 id="how-heading">From page to performance</h2>
-            <p>Three simple steps take your music from paper to a score you can work with.</p>
+            <span className="landing-kicker">ПРОСТИЙ ПРОЦЕС</span>
+            <h2 id="how-heading">Від аркуша до виступу</h2>
+            <p>Три прості кроки перетворять музику на папері на партитуру, з якою можна працювати.</p>
           </div>
           <div className="steps-grid">
             {steps.map((step) => (
@@ -218,9 +218,9 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
       <section className="landing-section features-section" id="features" aria-labelledby="features-heading">
         <div className="landing-container">
           <div className="section-heading">
-            <span className="landing-kicker">MADE FOR YOUR MUSIC</span>
-            <h2 id="features-heading">Everything your score needs</h2>
-            <p>Tools that help you digitize, refine, and keep your sheet music moving.</p>
+            <span className="landing-kicker">СТВОРЕНО ДЛЯ ВАШОЇ МУЗИКИ</span>
+            <h2 id="features-heading">Усе для вашої партитури</h2>
+            <p>Інструменти для оцифрування, уточнення та збереження нотного запису.</p>
           </div>
           <div className="features-grid">
             {features.map((feature) => (
@@ -238,21 +238,21 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
         <div className="landing-container about-layout">
           <div className="about-mark" aria-hidden="true"><span>♪</span><i /><i /><i /><i /><i /></div>
           <div className="about-copy">
-            <span className="landing-kicker">ABOUT NOTEFLOW</span>
-            <h2 id="about-heading">Make more room for the music.</h2>
-            <p>NoteFlow is designed to make working with sheet music easier and more accessible. Instead of manually recreating musical notation, transform existing sheet music into digital scores, make corrections, customize notes, and export your work.</p>
-            <p>Whether you are a musician, student, or music enthusiast, NoteFlow helps simplify the process of digitizing and editing musical notation.</p>
-            <button type="button" className="landing-text-link" onClick={() => navigate('/create')}>Discover your workspace <span aria-hidden="true">→</span></button>
+            <span className="landing-kicker">ПРО NOTEFLOW</span>
+            <h2 id="about-heading">Більше простору для музики.</h2>
+            <p>NoteFlow створено для простішої та доступнішої роботи з нотним записом. Замість ручного відтворення партитури перетворюйте наявний нотний запис на цифровий, вносите виправлення, налаштовуйте ноти та експортуйте результат.</p>
+            <p>Незалежно від того, чи ви музикант, студент або просто любитель музики, NoteFlow спрощує оцифрування та редагування нотного запису.</p>
+            <button type="button" className="landing-text-link" onClick={() => navigate('/create')}>Відкрити робочий простір <span aria-hidden="true">→</span></button>
           </div>
         </div>
       </section>
 
       <section className="landing-cta">
         <div className="landing-container cta-inner">
-          <div><span className="landing-kicker">YOUR NEXT SCORE STARTS HERE</span><h2>Ready to digitize your sheet music?</h2><p>Start converting your sheet music into editable digital notation with NoteFlow.</p></div>
+          <div><span className="landing-kicker">ВАША НАСТУПНА ПАРТИТУРА ПОЧИНАЄТЬСЯ ТУТ</span><h2>Готові оцифрувати нотний запис?</h2><p>Почніть перетворювати нотний запис на редаговану цифрову партитуру за допомогою NoteFlow.</p></div>
           <div className="cta-actions">
-            <button type="button" className="landing-button landing-button-light" onClick={() => navigate('/create')}>Start for free <span aria-hidden="true">→</span></button>
-            {!isAuthenticated && <button type="button" className="landing-button landing-button-cta-outline" onClick={() => navigate('/register')}>Create an account</button>}
+            <button type="button" className="landing-button landing-button-light" onClick={() => navigate('/create')}>Розпочати безкоштовно <span aria-hidden="true">→</span></button>
+            {!isAuthenticated && <button type="button" className="landing-button landing-button-cta-outline" onClick={() => navigate('/register')}>Створити обліковий запис</button>}
           </div>
         </div>
       </section>
@@ -262,18 +262,18 @@ export default function WelcomePage({ onNavigate, isAuthenticated }) {
         <div className="landing-container footer-main">
           <div className="footer-brand">
             <Brand onClick={() => navigate('/')} />
-            <p>From sheet music to a score that’s yours to shape.</p>
+            <p>Від нотного аркуша до партитури, яку ви можете допрацьовувати.</p>
           </div>
           <div className="footer-links">
-            <a href="#top">Home</a><a href="#features">Features</a><a href="#about">About</a>
+            <a href="#top">Головна</a><a href="#features">Можливості</a><a href="#about">Про нас</a>
             {isAuthenticated ? (
-              <button type="button" onClick={() => navigate('/create')}>Open workspace</button>
+              <button type="button" onClick={() => navigate('/create')}>Відкрити робочий простір</button>
             ) : (
-              <><button type="button" onClick={() => navigate('/login')}>Log in</button><button type="button" onClick={() => navigate('/register')}>Sign up</button></>
+              <><button type="button" onClick={() => navigate('/login')}>Увійти</button><button type="button" onClick={() => navigate('/register')}>Зареєструватися</button></>
             )}
           </div>
         </div>
-        <div className="landing-container footer-bottom"><span>© {new Date().getFullYear()} NoteFlow. All rights reserved.</span><span>Made for music makers.</span></div>
+        <div className="landing-container footer-bottom"><span>© {new Date().getFullYear()} NoteFlow. Усі права захищено.</span><span>Створено для тих, хто творить музику.</span></div>
       </footer>
     </div>
   );

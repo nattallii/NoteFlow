@@ -1,6 +1,7 @@
 import uuid
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from music21.note import Note, Rest
 from music21.pitch import Pitch
 
 from app.core.exceptions import conflict, forbidden, not_found
+from app.models.export import ExportJob
 from app.models.score import Score, ScoreVersion
 from app.services.musicxml_service import MusicXMLService
 
@@ -111,8 +113,26 @@ class ScoreService:
         return list(result.scalars().all())
 
     async def delete_score(self, score: Score) -> None:
+        result = await self.db.execute(
+            select(ExportJob).where(ExportJob.score_id == score.id)
+        )
+        export_jobs = list(result.scalars().all())
+        for job in export_jobs:
+            if job.storage_path:
+                try:
+                    Path(job.storage_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            await self.db.delete(job)
         await self.db.delete(score)
         await self.db.commit()
+
+    async def rename_score(self, score: Score, title: str) -> Score:
+        score.title = title.strip()
+        score.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(score)
+        return score
 
     def get_draft(self, score: Score):
         draft = MusicXMLService.parse(

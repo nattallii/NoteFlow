@@ -94,13 +94,13 @@ test('rejects unsupported durations rather than silently dropping elements', () 
   const unsupported = structuredClone(notation)
   unsupported.parts[0].measures[0].elements[0].type = 'complex'
 
-  assert.throws(() => prepareNotation(unsupported), /Unsupported notation element or duration/)
+  assert.throws(() => prepareNotation(unsupported), /Непідтримуваний елемент нотації/)
 })
 
 test('splits empty rhythmic space into VexFlow rests', () => {
   assert.deepEqual(splitGap(2.25), ['h', '16'])
   assert.deepEqual(splitGap(0), [])
-  assert.throws(() => splitGap(0.3333), /Unsupported rhythmic gap/)
+  assert.throws(() => splitGap(0.3333), /Непідтримувана ритмічна пауза/)
 })
 
 test('deduplicates accidental repeated element IDs without changing real parts', () => {
@@ -147,7 +147,7 @@ test('converts pitch spelling into valid VexFlow keys and separate accidentals',
   assert.deepEqual(toVexNoteKey('C', 4, 'natural'), { key: 'c/4', accidental: 'n' })
   assert.deepEqual(toVexNoteKey('D', 3, 'double-flat'), { key: 'd/3', accidental: 'bb' })
   assert.deepEqual(toVexNoteKey('F sharp 5'), { key: 'f/5', accidental: '#' })
-  assert.throws(() => toVexNoteKey('H4'), /Unsupported pitch/)
+  assert.throws(() => toVexNoteKey('H4'), /Непідтримувана висота ноти/)
 })
 
 test('converted flat and sharp notes are accepted by VexFlow', () => {
