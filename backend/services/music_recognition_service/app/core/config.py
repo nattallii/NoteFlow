@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = "postgresql+asyncpg://recognitionuser:recognitionpass@music_recognition_db:5432/recognitiondb"
+    RECOGNITION_DATABASE_URL: str = "postgresql+asyncpg://recognitionuser:recognitionpass@music_recognition_db:5432/recognitiondb"
     JWT_SECRET: str
     JWT_ALG: str = "HS256"
     INTERNAL_API_KEY: str = ""

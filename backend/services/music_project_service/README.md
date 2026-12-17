@@ -36,7 +36,7 @@ uv run pytest
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Async PostgreSQL URL |
+| `PROJECT_DATABASE_URL` | Async PostgreSQL URL |
 | `JWT_SECRET` | Shared HS256 signing secret from Auth Service |
 | `JWT_ALG` | JWT algorithm, normally `HS256` |
 | `SEAWEEDFS_ENDPOINT` | S3-compatible storage host and port |

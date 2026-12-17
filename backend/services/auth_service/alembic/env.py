@@ -9,16 +9,21 @@ import os
 
 config = context.config
 
-# Setup logging
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 sync_database_url = settings.DATABASE_URL.replace(
     "postgresql+asyncpg://",
     "postgresql+psycopg://",
+).replace(
+    "ssl=require",
+    "sslmode=require",
 )
 
-config.set_main_option("sqlalchemy.url", sync_database_url)
+config.set_main_option(
+    "sqlalchemy.url",
+    sync_database_url.replace("%", "%%"),
+)
 
 engine = engine_from_config(
     config.get_section(config.config_ini_section),

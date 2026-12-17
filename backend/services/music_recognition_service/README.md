@@ -57,7 +57,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Recognition PostgreSQL URL |
+| `RECOGNITION_DATABASE_URL` | Recognition PostgreSQL URL |
 | `JWT_SECRET` | Shared Auth Service HS256 secret |
 | `JWT_ALG` | JWT algorithm |
 | `INTERNAL_API_KEY` | Shared service-to-service key |

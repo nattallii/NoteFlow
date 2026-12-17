@@ -11,7 +11,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+os.environ.setdefault("PROJECT_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("JWT_SECRET", "auth-test-secret-key-at-least-32-bytes")
 os.environ.setdefault("JWT_ALG", "HS256")
 os.environ.setdefault("SEAWEEDFS_ACCESS_KEY", "test-access")
