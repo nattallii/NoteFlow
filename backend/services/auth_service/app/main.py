@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import router as v1_router
 
 
-app = FastAPI(title="Auth Service", root_path='/auth')
+app = FastAPI(title="Auth Service")
 
 allowed_origins = [
     "http://localhost:4173",

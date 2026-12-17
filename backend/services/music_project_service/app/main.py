@@ -6,7 +6,6 @@ from app.api.v1.router import router as v1_router
 
 app = FastAPI(
     title="Music Project Service",
-    root_path="/music",
     description="Manages music projects, original sheet music files, and recognition request status.",
 )
 

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "auth_service": {
+      "root": "backend/services/auth_service",
+      "framework": "fastapi"
+    },
+    "music_project_service": {
+      "root": "backend/services/music_project_service",
+      "framework": "fastapi",
+      "bindings": [
+        { "type": "service", "service": "music_recognition_service", "format": "url", "env": "RECOGNITION_SERVICE_URL" }
+      ]
+    },
+    "music_recognition_service": {
+      "root": "backend/services/music_recognition_service",
+      "framework": "fastapi",
+      "bindings": [
+        { "type": "service", "service": "music_project_service", "format": "url", "env": "MUSIC_PROJECT_SERVICE_URL" }
+      ]
+    },
+    "music_editor_export_service": {
+      "root": "backend/services/music-editor-export-service",
+      "framework": "fastapi",
+      "bindings": [
+        { "type": "service", "service": "music_recognition_service", "format": "url", "env": "MUSIC_RECOGNITION_SERVICE_URL" }
+      ]
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/v1/auth/(.*)", "destination": { "service": "auth_service" } },
+    { "source": "/api/v1/projects/(.*)", "destination": { "service": "music_project_service" } },
+    { "source": "/api/v1/projects", "destination": { "service": "music_project_service" } },
+    { "source": "/api/v1/files/(.*)", "destination": { "service": "music_project_service" } },
+    { "source": "/api/v1/files", "destination": { "service": "music_project_service" } },
+    { "source": "/api/v1/guest/files", "destination": { "service": "music_project_service" } },
+    { "source": "/api/v1/recognition/(.*)", "destination": { "service": "music_recognition_service" } },
+    { "source": "/api/v1/recognition", "destination": { "service": "music_recognition_service" } },
+    { "source": "/api/v1/scores/(.*)", "destination": { "service": "music_editor_export_service" } },
+    { "source": "/api/v1/scores", "destination": { "service": "music_editor_export_service" } },
+    { "source": "/api/v1/exports/(.*)", "destination": { "service": "music_editor_export_service" } },
+    { "source": "/(.*)", "destination": { "service": "frontend" } }
+  ]
+}
