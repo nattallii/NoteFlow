@@ -11,7 +11,10 @@ class MusicProjectClientError(Exception):
 class MusicProjectClient:
     def __init__(self):
         self.base_url = settings.MUSIC_PROJECT_SERVICE_URL.rstrip("/")
-        self.headers = {"X-Internal-Api-Key": settings.INTERNAL_API_KEY}
+        self.headers = {
+    "X-Internal-Api-Key": settings.INTERNAL_API_KEY,
+    "x-vercel-protection-bypass": settings.VERCEL_AUTOMATION_BYPASS_SECRET,
+}
 
     def _check_response(self, response: httpx.Response) -> None:
         if response.status_code != 200:
