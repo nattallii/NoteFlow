@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = "postgresql+asyncpg://editoruser:editorpass@music_editor_db:5432/editordb"
+    EDITOR_DATABASE_URL: str = "postgresql+asyncpg://editoruser:editorpass@music_editor_db:5432/editordb"
     JWT_SECRET: str
     JWT_ALG: str = "HS256"
     MUSIC_RECOGNITION_SERVICE_URL: str = "http://music_recognition_service:8000"

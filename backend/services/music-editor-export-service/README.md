@@ -69,7 +69,7 @@ If `expected_revision` does not match the current draft, the API returns HTTP
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Editor PostgreSQL async SQLAlchemy URL |
+| `EDITOR_DATABASE_URL` | Editor PostgreSQL async SQLAlchemy URL |
 | `JWT_SECRET` | Shared Auth Service HS256 secret |
 | `JWT_ALG` | JWT algorithm |
 | `MUSIC_RECOGNITION_SERVICE_URL` | Recognition Service base URL |
