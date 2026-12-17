@@ -7,10 +7,7 @@
     },
     "music_project_service": {
       "root": "backend/services/music_project_service",
-      "framework": "fastapi",
-      "bindings": [
-        { "type": "service", "service": "music_recognition_service", "format": "url", "env": "RECOGNITION_SERVICE_URL" }
-      ]
+      "framework": "fastapi"
     },
     "music_recognition_service": {
       "root": "backend/services/music_recognition_service",
