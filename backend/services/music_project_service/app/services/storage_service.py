@@ -1,16 +1,18 @@
 
-import uuid
-from pathlib import Path
 from io import BytesIO
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import HTTPException, status
+from minio import Minio
+from minio.error import S3Error
 
 from app.core.config import settings
 
 
 class StorageService:
-    def __init__(self, root: str | None = None):
+    def __init__(self):
         self.backend = settings.STORAGE_BACKEND.lower()
 
         if self.backend == "neon":
@@ -26,56 +28,121 @@ class StorageService:
                 ),
             )
             self.bucket = settings.S3_BUCKET_NAME
-            self.root = None
 
-        elif self.backend == "local":
-            self.root = Path(root or settings.RESULT_STORAGE_DIR)
-            self.root.mkdir(parents=True, exist_ok=True)
-            self.client = None
-            self.bucket = None
+        elif self.backend == "seaweedfs":
+            self.client = Minio(
+                settings.SEAWEEDFS_ENDPOINT,
+                access_key=settings.SEAWEEDFS_ACCESS_KEY,
+                secret_key=settings.SEAWEEDFS_SECRET_KEY,
+                secure=settings.SEAWEEDFS_SECURE,
+            )
+            self.bucket = settings.SEAWEEDFS_BUCKET
 
         else:
             raise ValueError(
                 f"Unsupported storage backend: {self.backend}"
             )
 
-    def store(
+    def ensure_bucket(self) -> None:
+        try:
+            if self.backend == "neon":
+                self.client.head_bucket(Bucket=self.bucket)
+            else:
+                if not self.client.bucket_exists(self.bucket):
+                    self.client.make_bucket(self.bucket)
+
+        except (ClientError, BotoCoreError, S3Error) as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Object storage is unavailable",
+            ) from exc
+
+    def upload(
         self,
+        object_name: str,
         data: bytes,
-        original_filename: str,
-    ) -> tuple[str, str, int]:
-        stem = Path(original_filename).stem or "score"
-        result_filename = f"{stem}-{uuid.uuid4().hex}.musicxml"
+        mime_type: str,
+    ) -> str:
+        self.ensure_bucket()
 
-        if self.backend == "neon":
-            object_name = f"results/{result_filename}"
+        try:
+            if self.backend == "neon":
+                self.client.put_object(
+                    Bucket=self.bucket,
+                    Key=object_name,
+                    Body=data,
+                    ContentType=mime_type,
+                )
+            else:
+                self.client.put_object(
+                    self.bucket,
+                    object_name,
+                    BytesIO(data),
+                    length=len(data),
+                    content_type=mime_type,
+                )
 
-            self.client.put_object(
-                Bucket=self.bucket,
-                Key=object_name,
-                Body=data,
-                ContentType="application/vnd.recordare.musicxml+xml",
-            )
+            return f"{self.bucket}/{object_name}"
 
-            return object_name, result_filename, len(data)
+        except Exception as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Could not store uploaded file",
+            ) from exc
 
-        path = self.root / result_filename
-        path.write_bytes(data)
+    def download(self, object_name: str) -> tuple[bytes, str]:
+        try:
+            if self.backend == "neon":
+                response = self.client.get_object(
+                    Bucket=self.bucket,
+                    Key=object_name,
+                )
+                try:
+                    data = response["Body"].read()
+                    content_type = response.get(
+                        "ContentType",
+                        "application/octet-stream",
+                    )
+                finally:
+                    response["Body"].close()
 
-        return str(path), result_filename, len(data)
+            else:
+                response = self.client.get_object(
+                    self.bucket,
+                    object_name,
+                )
+                try:
+                    data = response.read()
+                    content_type = response.headers.get(
+                        "Content-Type",
+                        "application/octet-stream",
+                    )
+                finally:
+                    response.close()
 
-    def delete_by_path(self, storage_path: str) -> None:
-        if self.backend == "neon":
-            if not storage_path.startswith("results/"):
-                return
+            return data, content_type
 
-            self.client.delete_object(
-                Bucket=self.bucket,
-                Key=storage_path,
-            )
-            return
+        except Exception as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Could not download uploaded file",
+            ) from exc
 
-        path = Path(storage_path)
+    def delete(self, object_name: str) -> None:
+        try:
+            if self.backend == "neon":
+                self.client.delete_object(
+                    Bucket=self.bucket,
+                    Key=object_name,
+                )
+            else:
+                self.client.remove_object(
+                    self.bucket,
+                    object_name,
+                )
 
-        if path.parent.resolve() == self.root.resolve():
-            path.unlink(missing_ok=True)
+        except Exception as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Could not delete uploaded file",
+            ) from exc
