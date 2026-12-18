@@ -288,6 +288,7 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
       const measures = Array.from(partNode.querySelectorAll('measure'));
       const measureList = measures.length > 0 ? measures : [partNode];
       let divisions = 1;
+      const usedIds = new Set();
 
       measureList.forEach((measureNode, mIdx) => {
         const mNum = Number(measureNode.getAttribute('number')) || mIdx + 1;
@@ -297,11 +298,25 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
 
         noteNodes.forEach((noteNode, nIdx) => {
           const restNode = noteNode.querySelector('rest');
-          const id = noteNode.getAttribute('id') || `m${mNum}-n${nIdx + 1}-${pIdx}`;
+          const sourceId = noteNode.getAttribute('id');
+          let id = sourceId || `m${mNum}-n${nIdx + 1}-${pIdx}`;
+          if (usedIds.has(id)) {
+            id = `${id}-duplicate-${nIdx + 1}`;
+            while (usedIds.has(id)) id = `${id}-x`;
+          }
+          usedIds.add(id);
+          const graceNode = noteNode.querySelector('grace');
+          const isGrace = Boolean(graceNode);
+          const slash = isGrace && graceNode.getAttribute('slash') === 'yes';
           const durationText = noteNode.querySelector('duration')?.textContent;
           const typeText = noteNode.querySelector('type')?.textContent;
-          const dotted = Boolean(noteNode.querySelector('dot'));
-          const duration = durationFromDivisions(durationText, divisions);
+          const dots = noteNode.querySelectorAll('dot').length;
+          const dotted = dots > 0;
+          const duration = isGrace ? 0 : (
+            durationText ? durationFromDivisions(durationText, divisions) : 0
+          );
+          const tieNode = noteNode.querySelector('tie');
+          const tie = tieNode?.getAttribute('type') || null;
 
           if (restNode) {
             elements.push({
@@ -314,6 +329,11 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
               duration,
               type: typeText || 'rest',
               dotted,
+              dots,
+              tie,
+              grace: false,
+              slash: false,
+              source_id: sourceId,
               measure_number: mNum,
               part_id: partId,
               voice_id: noteNode.querySelector('voice')?.textContent || '1',
@@ -382,6 +402,11 @@ function parseMusicXmlToElements(xmlText, fallbackPart = 'P1') {
             duration,
             type: typeText || durationToType(duration),
             dotted,
+            dots,
+            tie,
+            grace: isGrace,
+            slash,
+            source_id: sourceId,
             measure_number: mNum,
             part_id: partId,
             voice_id: noteNode.querySelector('voice')?.textContent || '1',
@@ -438,7 +463,12 @@ function buildMusicXmlFromElements(title, elements) {
           const quarterDur = Number(el.duration) || 1;
           const xmlDuration = Math.max(1, Math.round(quarterDur * 4));
           const noteType = el.type || durationToType(quarterDur);
-          const dotXml = el.dotted ? '\n        <dot/>' : '';
+          const dotXml = Array.from({ length: Math.max(0, Number(el.dots) || (el.dotted ? 1 : 0)) })
+            .map(() => '\n        <dot/>')
+            .join('');
+          const tieXml = el.tie
+            ? `\n        <tie type="${el.tie}"/>`
+            : '';
           const baseId = String(el.id || `m${mNum}-el${elIdx + 1}`).replace(/"/g, '');
 
           if (el.kind === 'rest') {
@@ -481,13 +511,25 @@ function buildMusicXmlFromElements(title, elements) {
               accXml = '\n        <accidental>natural</accidental>';
             }
 
+            if (el.grace) {
+              const graceSlash = el.slash ? ' slash="yes"' : '';
+              return `      <note${idAttr}>${chordXml}
+        <grace${graceSlash}/>
+        <pitch>
+          <step>${step}</step>${alterXml}
+          <octave>${octave}</octave>
+        </pitch>
+        <type>${noteType === 'rest' ? 'eighth' : noteType}</type>${accXml}${dotXml}${tieXml}
+      </note>`;
+            }
+
             return `      <note${idAttr}>${chordXml}
         <pitch>
           <step>${step}</step>${alterXml}
           <octave>${octave}</octave>
         </pitch>
         <duration>${xmlDuration}</duration>
-        <type>${noteType === 'rest' ? 'quarter' : noteType}</type>${accXml}${dotXml}
+        <type>${noteType === 'rest' ? 'quarter' : noteType}</type>${accXml}${dotXml}${tieXml}
       </note>`;
           });
         })

@@ -97,11 +97,15 @@ export function toVexNoteKey(value, fallbackOctave, explicitAccidental = null) {
 }
 
 function parseElement(element) {
-  if (!element.id || !element.type || !DURATION_TOKENS[element.type]) {
+  const isGrace = element.grace === true || element.is_grace === true;
+  if (!element.id || (!isGrace && (!element.type || !DURATION_TOKENS[element.type]))) {
     throw new Error(`Непідтримуваний елемент нотації або тривалість: ${element.id || '(ID відсутній)'}`)
   }
 
-  const duration = `${DURATION_TOKENS[element.type]}${element.dotted ? 'd' : ''}`
+  const graceType = DURATION_TOKENS[element.type] || '8'
+  const duration = isGrace
+    ? `${graceType}${element.dotted ? 'd' : ''}`
+    : `${DURATION_TOKENS[element.type]}${element.dotted ? 'd' : ''}`
   if (element.kind === 'rest') {
     return {
       id: element.id,
@@ -115,6 +119,12 @@ function parseElement(element) {
       voiceId: element.voice_id ?? 'default',
       staff: element.staff ?? 1,
       toneIds: Array.isArray(element.tone_ids) ? [...element.tone_ids] : [],
+      grace: false,
+      slash: false,
+      dots: Number(element.dots) || (element.dotted ? 1 : 0),
+      tie: element.tie ? String(element.tie) : null,
+      tuplets: Array.isArray(element.tuplets) ? element.tuplets : [],
+      sourceId: element.source_id ? String(element.source_id) : null,
     }
   }
 
@@ -143,6 +153,12 @@ function parseElement(element) {
     voiceId: element.voice_id ?? 'default',
     staff: element.staff ?? 1,
     toneIds: Array.isArray(element.tone_ids) ? [...element.tone_ids] : [],
+    grace: isGrace,
+    slash: isGrace ? Boolean(element.slash) : false,
+    dots: Number(element.dots) || (element.dotted ? 1 : 0),
+    tie: element.tie ? String(element.tie) : null,
+    tuplets: Array.isArray(element.tuplets) ? element.tuplets : [],
+    sourceId: element.source_id ? String(element.source_id) : null,
   }
 }
 
@@ -153,6 +169,7 @@ export function prepareNotation(notation) {
 
   let noteCount = 0
   const seenElementIds = new Set()
+  const diagnostics = []
   const parts = notation.parts.map((part) => {
     if (!Array.isArray(part.measures) || part.measures.length === 0) {
       throw new Error(`Партія "${part.name || part.id}" не містить тактів.`)
@@ -169,14 +186,35 @@ export function prepareNotation(notation) {
           throw new Error(`Такт ${measure.number} містить неприпустимі дані нотації.`)
         }
         const elements = measure.elements
-          .filter((element) => {
-            if (!element.id) return false
-            const stableKey = `${part.id}:${element.id}`
-            if (seenElementIds.has(stableKey)) return false
-            seenElementIds.add(stableKey)
-            return true
+          .filter((element) => Boolean(element.id))
+          .map((element, elementIndex) => {
+            const sourceId = String(element.source_id || element.id)
+            let stableId = String(element.id)
+            const stableKey = `${part.id}:${stableId}`
+            if (seenElementIds.has(stableKey)) {
+              stableId = `${stableId}-duplicate-${elementIndex + 1}`
+              while (seenElementIds.has(`${part.id}:${stableId}`)) {
+                stableId = `${stableId}-x`
+              }
+            }
+            seenElementIds.add(`${part.id}:${stableId}`)
+            try {
+              return parseElement({
+                ...element,
+                id: stableId,
+                source_id: sourceId,
+              })
+            } catch (error) {
+              diagnostics.push({
+                id: sourceId,
+                part: part.name || part.id,
+                measure: measure.number,
+                message: error instanceof Error ? error.message : String(error),
+              })
+              return null
+            }
           })
-          .map(parseElement)
+          .filter(Boolean)
         noteCount += elements.filter((element) => element.kind !== 'rest').length
         return {
           number: measure.number,
@@ -189,7 +227,7 @@ export function prepareNotation(notation) {
     }
   })
 
-  return { ...notation, parts, noteCount }
+  return { ...notation, parts, noteCount, diagnostics }
 }
 
 export function splitGap(quarterLength) {

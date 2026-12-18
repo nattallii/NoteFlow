@@ -19,12 +19,35 @@ function createTickables(elements, clef, Vex) {
     const tickables = []
     const selectableNotes = []
     let cursor = 0
+    let pendingGrace = []
     for (const element of voiceElements.sort((left, right) => left.offset - right.offset)) {
-      if (!Number.isFinite(element.offset) || element.offset < 0 || element.quarterLength <= 0) {
+      if (!Number.isFinite(element.offset) || element.offset < 0 ||
+          (!element.grace && element.quarterLength <= 0)) {
         throw new Error(`Неприпустимий ритм елемента нотації ${element.id}.`)
       }
       if (element.offset < cursor - 0.0001) {
+        if (!element.grace) {
         throw new Error(`Накладені ноти в одному голосі не підтримуються (${element.id}).`)
+        }
+      }
+      if (element.grace) {
+        const grace = new Vex.GraceNote({
+          keys: element.keys,
+          duration: element.duration.replace(/d$/, ''),
+          clef,
+          slash: element.slash,
+        })
+        element.accidentals.forEach((accidental, index) => {
+          if (accidental) {
+            if (!ACCIDENTALS.has(accidental)) {
+              throw new Error(`Непідтримувана альтерація "${accidental}" у елементі ${element.id}.`)
+            }
+            grace.addModifier(new Vex.Accidental(accidental), index)
+          }
+        })
+        pendingGrace.push(grace)
+        selectableNotes.push({ element, note: grace })
+        continue
       }
       for (const duration of splitGap(element.offset - cursor)) {
         tickables.push(new Vex.GhostNote(duration))
@@ -46,17 +69,32 @@ function createTickables(elements, clef, Vex) {
           note.addModifier(new Vex.Accidental(accidental), index)
         }
       })
-      if (element.dotted) note.addModifier(new Vex.Dot(), 0)
+      if (element.dotted) {
+        const dotCount = Math.max(1, Number(element.dots) || 1)
+        for (let dotIndex = 0; dotIndex < dotCount; dotIndex += 1) {
+          note.addModifier(new Vex.Dot(), 0)
+        }
+      }
+      if (pendingGrace.length > 0 && Vex.GraceNoteGroup) {
+        note.addModifier(new Vex.GraceNoteGroup(pendingGrace, true))
+        pendingGrace = []
+      }
       tickables.push(note)
       selectableNotes.push({ element, note })
       cursor = element.offset + element.quarterLength
+    }
+    if (pendingGrace.length > 0) {
+      tickables.push(...pendingGrace)
     }
     return { tickables, selectableNotes }
   })
 }
 
-async function drawNotation(container, notation, containerWidth, isCancelled) {
+async function drawNotation(container, notation, containerWidth, isCancelled, onDiagnostics) {
   const prepared = prepareNotation(notation)
+  if (prepared.diagnostics?.length > 0) {
+    onDiagnostics(prepared.diagnostics)
+  }
   const Vex = await import('vexflow/bravura')
   if (isCancelled()) return []
   const maxMeasuresInSystem = Math.max(1, ...prepared.parts.map((part) => (
@@ -197,7 +235,18 @@ function ScoreRenderer({ notation, selectedElementId, onSelectElement }) {
         const stage = createRenderStage()
         try {
           const hitTargets = await drawNotation(
-            stage, notation, containerWidth, () => cancelled,
+            stage,
+            notation,
+            containerWidth,
+            () => cancelled,
+            (diagnostics) => {
+              const summary = diagnostics.map((item) =>
+                `Елемент ${item.id} (партія ${item.part}, такт ${item.measure}): ${item.message}`
+              ).join('\n')
+              console.warn('Notation element diagnostics:', diagnostics)
+              errorElement.textContent = summary
+              errorElement.hidden = false
+            },
           )
           if (cancelled) return
           commitRender(container, stage)

@@ -59,6 +59,55 @@ def test_musicxml_parse_validate_and_round_trip():
     assert len(list(score.recurse().notesAndRests)) == 2
 
 
+def test_grace_note_is_preserved_without_changing_timed_notes():
+    musicxml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note id="Voice-m15-note-31"><grace slash="yes"/><pitch><step>D</step><octave>5</octave></pitch><type>eighth</type></note>
+      <note id="regular"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+    score = MusicXMLService.parse(musicxml)
+    elements = list(score.recurse().notesAndRests)
+    grace = elements[0]
+    regular = elements[1]
+
+    assert grace.duration.isGrace is True
+    assert grace.duration.quarterLength == 0
+    assert grace.duration.type == "eighth"
+    assert grace.duration.slash is True
+    assert regular.duration.quarterLength == 1
+
+    notation = MusicXMLService.build_notation(score, "score-123", 1)
+    grace_data = notation["parts"][0]["measures"][0]["elements"][0]
+    assert grace_data["grace"] is True
+    assert grace_data["slash"] is True
+    assert grace_data["duration"] == 0
+    assert grace_data["type"] == "eighth"
+    assert grace_data["pitch"] == "D"
+    assert grace_data["octave"] == 5
+
+
+def test_duplicate_source_ids_get_unique_internal_ids():
+    musicxml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+<part id="P1"><measure number="1">
+<attributes><divisions>1</divisions></attributes>
+<note id="duplicate"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note id="duplicate"><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+</measure></part></score-partwise>"""
+    score = MusicXMLService.parse(musicxml)
+    MusicXMLService.assign_stable_ids(score)
+    ids = [str(element.id) for element in score.recurse().notesAndRests]
+    assert len(ids) == len(set(ids))
+
+
 def test_add_and_modify_note():
     score = MusicXMLService.parse(MUSICXML)
     MusicXMLService.assign_stable_ids(score)

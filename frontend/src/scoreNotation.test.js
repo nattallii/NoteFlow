@@ -90,11 +90,15 @@ test('renders a score containing only rests', () => {
   assert.equal(prepared.parts[0].measures[0].elements[0].kind, 'rest')
 })
 
-test('rejects unsupported durations rather than silently dropping elements', () => {
+test('reports unsupported durations as element diagnostics without hiding the score', () => {
   const unsupported = structuredClone(notation)
   unsupported.parts[0].measures[0].elements[0].type = 'complex'
 
-  assert.throws(() => prepareNotation(unsupported), /Непідтримуваний елемент нотації/)
+  const prepared = prepareNotation(unsupported)
+  assert.equal(prepared.parts[0].measures[0].elements.length, 2)
+  assert.equal(prepared.diagnostics.length, 1)
+  assert.equal(prepared.diagnostics[0].id, 'P1-m1-note-1')
+  assert.match(prepared.diagnostics[0].message, /Непідтримуваний елемент нотації/)
 })
 
 test('splits empty rhythmic space into VexFlow rests', () => {
@@ -103,15 +107,44 @@ test('splits empty rhythmic space into VexFlow rests', () => {
   assert.throws(() => splitGap(0.3333), /Непідтримувана ритмічна пауза/)
 })
 
-test('deduplicates accidental repeated element IDs without changing real parts', () => {
+test('prepares grace notes with zero rhythmic length and slash metadata', () => {
+  const graceNotation = structuredClone(notation)
+  graceNotation.parts[0].measures[0].elements = [{
+    id: 'grace-1',
+    kind: 'note',
+    pitch: 'D',
+    octave: 5,
+    accidental: '',
+    duration: 0,
+    type: 'eighth',
+    dotted: false,
+    grace: true,
+    slash: true,
+    offset: 0,
+  }]
+
+  const prepared = prepareNotation(graceNotation)
+  const grace = prepared.parts[0].measures[0].elements[0]
+  assert.equal(grace.grace, true)
+  assert.equal(grace.slash, true)
+  assert.equal(grace.quarterLength, 0)
+  assert.equal(grace.duration, '8')
+  assert.deepEqual(grace.keys, ['d/5'])
+})
+
+test('renames duplicate element IDs while retaining every real element', () => {
   const duplicate = structuredClone(notation)
   duplicate.parts[0].measures[0].elements.push({
     ...duplicate.parts[0].measures[0].elements[0],
   })
 
   const prepared = prepareNotation(duplicate)
-  assert.equal(prepared.parts[0].measures[0].elements.length, 3)
-  assert.equal(prepared.noteCount, 2)
+  assert.equal(prepared.parts[0].measures[0].elements.length, 4)
+  assert.equal(prepared.noteCount, 3)
+  assert.equal(
+    new Set(prepared.parts[0].measures[0].elements.map((element) => element.id)).size,
+    4,
+  )
 })
 
 test('preserves staff and voice identifiers in prepared notation', () => {

@@ -13,12 +13,19 @@ const {
   Formatter,
   Accidental,
   Dot,
+  GraceNote,
+  GraceNoteGroup,
 } = VF;
 
 const MAX_ELEMENTS_PER_ROW = 9;
 const ELEMENTS_PER_MEASURE = 3;
 
 function toVexDuration(element) {
+  if (element.grace) {
+    const types = { whole: 'w', half: 'h', quarter: 'q', eighth: '8', '16th': '16', '32nd': '32', '64th': '64' };
+    const base = types[String(element.type || '').toLowerCase()] || '8';
+    return `${base}${element.dotted ? 'd' : ''}`;
+  }
   const t = String(element.type || '').toLowerCase();
   const dur = Number(element.duration) || 1;
   const types = { whole: 'w', half: 'h', quarter: 'q', eighth: '8', '8th': '8', '16th': '16', '32nd': '32', '64th': '64' };
@@ -131,7 +138,9 @@ function VexFlowStaff({
 
           stave.setContext(context).draw();
 
-          const vexNotes = group.map((el, idxInGroup) => {
+          const pendingGrace = []
+          const vexNotes = []
+          group.forEach((el, idxInGroup) => {
             const isRest = el.kind === 'rest';
             const vexDur = toVexDuration(el);
 
@@ -151,6 +160,33 @@ function VexFlowStaff({
               clef: clef || 'treble',
             });
 
+            if (el.grace && GraceNote) {
+              const graceKeys = isRest
+                ? [clef === 'bass' ? 'd/3' : 'b/4']
+                : toneItems.map((tone) => tone.key);
+              const graceNote = new GraceNote({
+                keys: graceKeys,
+                duration: vexDur,
+                clef: clef || 'treble',
+                slash: Boolean(el.slash),
+              });
+              toneItems.forEach((tone, noteIdx) => {
+                if (tone.accidental) {
+                  graceNote.addModifier(new Accidental(tone.accidental), noteIdx);
+                }
+              });
+              if (el.dotted && Dot) graceNote.addModifier(new Dot(), 0);
+              pendingGrace.push(graceNote);
+              vexNotes.push({
+                el,
+                staveNote: graceNote,
+                idxInGroup,
+                toneCount: graceKeys.length,
+                standaloneGrace: true,
+              });
+              return;
+            }
+
             if (!isRest && typeof staveNote.addModifier === 'function') {
               toneItems.forEach((t, noteIdx) => {
                 if (t.accidental) {
@@ -160,10 +196,17 @@ function VexFlowStaff({
             }
 
             if (el.dotted && typeof staveNote.addModifier === 'function' && Dot) {
-              staveNote.addModifier(new Dot(), 0);
+              const dotCount = Math.max(1, Number(el.dots) || 1);
+              for (let dotIndex = 0; dotIndex < dotCount; dotIndex += 1) {
+                staveNote.addModifier(new Dot(), 0);
+              }
             }
 
-            return { el, staveNote, idxInGroup, toneCount: keys.length };
+            if (pendingGrace.length > 0 && GraceNoteGroup) {
+              staveNote.addModifier(new GraceNoteGroup(pendingGrace, true));
+              pendingGrace.length = 0;
+            }
+            vexNotes.push({ el, staveNote, idxInGroup, toneCount: keys.length });
           });
 
           const voice = new Voice({
@@ -171,7 +214,13 @@ function VexFlowStaff({
             beat_value: beatValue,
           }).setStrict(false);
 
-          voice.addTickables(vexNotes.map((item) => item.staveNote));
+          const regularTickables = vexNotes
+            .filter((item) => !item.standaloneGrace)
+            .map((item) => item.staveNote);
+          if (pendingGrace.length > 0) {
+            regularTickables.push(...pendingGrace);
+          }
+          voice.addTickables(regularTickables);
 
           const formatWidth = mIdx === 0 ? mWidth - 86 : mWidth - 28;
           new Formatter().joinVoices([voice]).format([voice], formatWidth);

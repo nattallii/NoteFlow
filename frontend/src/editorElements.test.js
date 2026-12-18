@@ -43,6 +43,30 @@ test('keeps octave zero when adapting backend notes for the editor', () => {
   assert.equal(element.notes[0].accidental, 'flat')
 })
 
+test('preserves grace-note attributes while keeping its duration zero', () => {
+  const element = normalizeElement({
+    id: 'Voice-m15-note-31',
+    kind: 'note',
+    pitch: 'D',
+    octave: 5,
+    accidental: '',
+    duration: 0,
+    quarter_length: 0,
+    type: 'eighth',
+    grace: true,
+    slash: true,
+    dotted: false,
+  }, 0)
+
+  assert.equal(element.kind, 'note')
+  assert.equal(element.duration, 0)
+  assert.equal(element.grace, true)
+  assert.equal(element.slash, true)
+  assert.equal(element.type, 'eighth')
+  assert.equal(element.pitch, 'D')
+  assert.equal(element.octave, 5)
+})
+
 test('converts MusicXML division units to quarter-note durations', () => {
   assert.equal(durationFromDivisions('6', 4), 1.5)
   assert.equal(durationFromDivisions('2', 4), 0.5)

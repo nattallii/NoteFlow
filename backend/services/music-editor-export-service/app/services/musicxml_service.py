@@ -72,6 +72,9 @@ class MusicXMLService:
             element_id = event.attrib.get("id")
             if candidate is None or not element_id:
                 continue
+            source_id = getattr(candidate, "_noteflow_source_id", None)
+            if not source_id:
+                candidate._noteflow_source_id = element_id
             if isinstance(candidate, chord.Chord) and tone_index is not None:
                 tone_ids = list(
                     getattr(candidate, "_noteflow_tone_ids", [None] * len(candidate.pitches))
@@ -157,6 +160,14 @@ class MusicXMLService:
                             ),
                             None,
                         )
+                        grace_element = next(
+                            (
+                                child for child in event
+                                if child.tag.rsplit("}", 1)[-1] == "grace"
+                            ),
+                            None,
+                        )
+                        is_grace = grace_element is not None
                         quarter_length = (
                             float(duration_text) / divisions if duration_text else 0.0
                         )
@@ -199,8 +210,18 @@ class MusicXMLService:
                             item_offset = float(item.getOffsetInHierarchy(measure))
                             if abs(item_offset - event_offset) > 0.0001:
                                 continue
-                            if abs(float(item.duration.quarterLength) - quarter_length) > 0.0001:
+                            item_is_grace = bool(
+                                isinstance(item, (Note, chord.Chord))
+                                and getattr(item.duration, "isGrace", False)
+                            )
+                            if is_grace != item_is_grace:
                                 continue
+                            if is_grace:
+                                if quarter_length != 0:
+                                    continue
+                            else:
+                                if abs(float(item.duration.quarterLength) - quarter_length) > 0.0001:
+                                    continue
                             item_voice = item.getContextByClass(stream.Voice)
                             if (
                                 voice_text
@@ -308,9 +329,13 @@ class MusicXMLService:
                     else:
                         kind = "note"
                     current_id = element.id if isinstance(element.id, str) else ""
+                    if not getattr(element, "_noteflow_source_id", None):
+                        element._noteflow_source_id = current_id or None
                     if not current_id or current_id in used_ids:
                         number = {"rest": rest_index, "note": note_index, "chord": chord_index}[kind]
                         element.id = f"{part_id}-m{measure_number}-{kind}-{number + 1}"
+                        if current_id and current_id in used_ids:
+                            element.id = f"{element.id}-duplicate-{number + 1}"
                     else:
                         element.id = current_id
                     used_ids.add(str(element.id))
@@ -424,6 +449,19 @@ class MusicXMLService:
                             element.pitch.accidental.name if element.pitch.accidental else None
                         ]
                     dotted = bool(getattr(element.duration, "dots", 0))
+                    dot_count = int(getattr(element.duration, "dots", 0) or 0)
+                    is_grace = bool(getattr(element.duration, "isGrace", False))
+                    grace_slash = bool(getattr(element.duration, "slash", False)) if is_grace else False
+                    tie_obj = getattr(element, "tie", None)
+                    tie = getattr(tie_obj, "type", None) if tie_obj is not None else None
+                    tuplets = [
+                        {
+                            "type": getattr(tu, "type", None),
+                            "actual_notes": getattr(tu, "tupletActual", None),
+                            "normal_notes": getattr(tu, "tupletNormal", None),
+                        }
+                        for tu in getattr(element, "tuplets", [])
+                    ]
                     voice = element.getContextByClass(stream.Voice)
                     voice_id = str(voice.id) if voice is not None and voice.id is not None else "1"
                     voice_ids.add(voice_id)
@@ -444,6 +482,12 @@ class MusicXMLService:
                         "duration": float(element.duration.quarterLength),
                         "type": element.duration.type,
                         "dotted": dotted,
+                        "dots": dot_count,
+                        "grace": is_grace,
+                        "slash": grace_slash,
+                        "tie": tie,
+                        "tuplets": tuplets,
+                        "source_id": getattr(element, "_noteflow_source_id", None),
                         "offset": float(element.getOffsetInHierarchy(measure)),
                         "measure_number": measure_number,
                         "part_id": part_id,

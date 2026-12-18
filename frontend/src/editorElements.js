@@ -49,7 +49,10 @@ export function normalizeElement(raw, index, fallbackMeasure = 1, fallbackPart =
     raw.kind === 'rest' ||
     raw.is_rest === true ||
     String(raw.type || '').toLowerCase() === 'rest';
-  const duration = Number(raw.duration ?? raw.quarter_length ?? 1) || 1;
+  const isGrace = raw.grace === true || raw.is_grace === true;
+  const duration = isGrace
+    ? 0
+    : Number(raw.duration ?? raw.quarter_length ?? 1) || 1;
 
   if (isRest) {
     return {
@@ -68,6 +71,12 @@ export function normalizeElement(raw, index, fallbackMeasure = 1, fallbackPart =
       offset: Number(raw.offset) || 0,
       staff: Number(raw.staff) || 1,
       tone_ids: Array.isArray(raw.tone_ids) ? raw.tone_ids.map(String) : [],
+      grace: false,
+      slash: false,
+      dots: Number(raw.dots) || (raw.dotted ? 1 : 0),
+      tie: raw.tie ? String(raw.tie) : null,
+      tuplets: Array.isArray(raw.tuplets) ? raw.tuplets : [],
+      source_id: raw.source_id ? String(raw.source_id) : null,
     };
   }
 
@@ -103,6 +112,12 @@ export function normalizeElement(raw, index, fallbackMeasure = 1, fallbackPart =
     offset: Number(raw.offset) || 0,
     staff: Number(raw.staff) || 1,
     tone_ids: Array.isArray(raw.tone_ids) ? raw.tone_ids.map(String) : [],
+    grace: isGrace,
+    slash: isGrace ? Boolean(raw.slash) : false,
+    dots: Number(raw.dots) || (raw.dotted ? 1 : 0),
+    tie: raw.tie ? String(raw.tie) : null,
+    tuplets: Array.isArray(raw.tuplets) ? raw.tuplets : [],
+    source_id: raw.source_id ? String(raw.source_id) : null,
   };
 }
 
