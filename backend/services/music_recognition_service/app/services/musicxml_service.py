@@ -72,10 +72,13 @@ def validate_musicxml(path: Path) -> dict[str, int]:
             for pitch_obj in pitches
         )
         invalid_duration_count = sum(
-            not math.isfinite(float(element.duration.quarterLength))
-            or float(element.duration.quarterLength) <= 0
-            for element in elements
-        )
+    not getattr(element.duration, "isGrace", False)
+    and (
+        not math.isfinite(float(element.duration.quarterLength))
+        or float(element.duration.quarterLength) <= 0
+    )
+    for element in elements
+)
         if invalid_pitch_count:
             raise MusicXMLValidationError("MusicXML contains notes with an invalid pitch or octave")
         if invalid_duration_count:
