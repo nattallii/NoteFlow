@@ -58,8 +58,18 @@ async def import_score(
         musicxml, project_id, recognition_result_id = await RecognitionClient(
             f"Bearer {principal['token']}"
         ).get_completed_result(str(payload.recognition_id))
-        guest_session_id = principal["guest_session_id"] if principal["kind"] == "guest" else None
-        user_id = principal["user_id"] if principal["kind"] == "user" else None
+
+        guest_session_id = (
+            principal["guest_session_id"]
+            if principal["kind"] == "guest"
+            else None
+        )
+        user_id = (
+            principal["user_id"]
+            if principal["kind"] == "user"
+            else None
+        )
+
         score = await ScoreService(db).create_score(
             user_id=user_id,
             project_id=uuid.UUID(project_id) if project_id else None,
@@ -68,6 +78,7 @@ async def import_score(
             title=f"Recognized score {payload.recognition_id}",
             guest_session_id=guest_session_id,
         )
+
         logger.info(json.dumps({
             "event": "recognition_score_imported",
             "recognition_task_id": str(payload.recognition_id),
@@ -75,23 +86,27 @@ async def import_score(
             "score_id": str(score.id),
             "score_revision": score.draft_revision,
         }))
-        return score
-    except MusicXMLValidationError as exc:
-    logger.exception("MusicXML validation failed during score import")
-    raise HTTPException(
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
-        str(exc),
-    ) from exc
 
-except RecognitionClientError as exc:
-    logger.exception(
-        "Recognition service failed during score import: %s",
-        exc,
-    )
-    raise HTTPException(
-        status.HTTP_502_BAD_GATEWAY,
-        str(exc),
-    ) from exc
+        return score
+
+    except MusicXMLValidationError as exc:
+        logger.exception(
+            "MusicXML validation failed during score import"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    except RecognitionClientError as exc:
+        logger.exception(
+            "Recognition service failed during score import: %s",
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("", response_model=list[ScoreResponse])
