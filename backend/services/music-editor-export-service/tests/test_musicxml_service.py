@@ -15,7 +15,7 @@ from app.db.base import Base
 from app.core.config import settings
 from app.models.score import Score, ScoreVersion
 from app.models.export import ExportJob
-from app.schemas.score import NotationNote
+from app.schemas.score import NotationNote, NotationResponse
 from app.services.export_service import ExportService
 from app.services.musicxml_service import MusicXMLService, MusicXMLValidationError
 from app.services.score_service import ScoreService
@@ -83,14 +83,28 @@ def test_grace_note_is_preserved_without_changing_timed_notes():
     assert grace.duration.slash is True
     assert regular.duration.quarterLength == 1
 
-    notation = MusicXMLService.build_notation(score, "score-123", 1)
-    grace_data = notation["parts"][0]["measures"][0]["elements"][0]
+    notation = MusicXMLService.build_notation(score, uuid.uuid4(), 1)
+    api_notation = NotationResponse.model_validate(notation).model_dump()
+    grace_data = api_notation["parts"][0]["measures"][0]["elements"][0]
     assert grace_data["grace"] is True
     assert grace_data["slash"] is True
     assert grace_data["duration"] == 0
     assert grace_data["type"] == "eighth"
     assert grace_data["pitch"] == "D"
     assert grace_data["octave"] == 5
+
+    serialized = MusicXMLService.serialize(score)
+    assert '<grace slash="yes"' in serialized
+    serialized_note = serialized.split('id="Voice-m15-note-31"', 1)[1].split("</note>", 1)[0]
+    assert "<duration>" not in serialized_note
+    round_tripped = MusicXMLService.parse(serialized)
+    round_trip_grace = next(
+        element for element in round_tripped.recurse().notesAndRests
+        if element.duration.isGrace
+    )
+    assert round_trip_grace.pitch.nameWithOctave == "D5"
+    assert round_trip_grace.duration.type == "eighth"
+    assert round_trip_grace.duration.slash is True
 
 
 def test_duplicate_source_ids_get_unique_internal_ids():
@@ -106,6 +120,39 @@ def test_duplicate_source_ids_get_unique_internal_ids():
     MusicXMLService.assign_stable_ids(score)
     ids = [str(element.id) for element in score.recurse().notesAndRests]
     assert len(ids) == len(set(ids))
+
+
+def test_notation_api_preserves_dots_and_ties_on_regular_notes():
+    musicxml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1"><measure number="1">
+    <attributes><divisions>2</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+    <note id="dotted"><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><dot/><dot/></note>
+    <note id="tie-start"><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/><type>quarter</type></note>
+    <note id="tie-stop"><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/><type>quarter</type></note>
+  </measure></part>
+</score-partwise>
+"""
+    score = MusicXMLService.parse(musicxml)
+    notation = NotationResponse.model_validate(
+        MusicXMLService.build_notation(score, uuid.uuid4(), 1)
+    )
+    elements = notation.parts[0].measures[0].elements
+    dotted = next(element for element in elements if element.id == "dotted")
+    tied = [element for element in elements if element.tie]
+
+    assert dotted.duration == 1.5
+    assert dotted.dots == 2
+    assert dotted.dotted is True
+    assert [element.tie for element in tied] == ["start", "stop"]
+
+    reloaded = MusicXMLService.parse(MusicXMLService.serialize(score))
+    reloaded_ties = [
+        element.tie.type for element in reloaded.recurse().notes
+        if element.tie is not None
+    ]
+    assert reloaded_ties == ["start", "stop"]
 
 
 def test_add_and_modify_note():

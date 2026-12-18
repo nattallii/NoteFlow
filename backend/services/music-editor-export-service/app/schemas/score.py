@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -95,6 +95,12 @@ class NotationNote(BaseModel):
     duration: float
     type: str | None = None
     dotted: bool = False
+    dots: int = 0
+    grace: bool = False
+    slash: bool = False
+    tie: str | None = None
+    tuplets: list[dict[str, Any]] = Field(default_factory=list)
+    source_id: str | None = None
     offset: float = Field(ge=0)
     measure_number: int
     part_id: str

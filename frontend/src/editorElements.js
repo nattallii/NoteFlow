@@ -140,7 +140,7 @@ export function notePropertyChanges(element, selectedId, properties) {
     changes.accidental = properties.accidental || null;
   }
   if (Number(properties.octave) !== tone.octave) changes.octave = Number(properties.octave);
-  if (Number(properties.duration) !== element.duration) {
+  if (!element.grace && Number(properties.duration) !== element.duration) {
     changes.quarter_length = Number(properties.duration);
   }
   return changes;

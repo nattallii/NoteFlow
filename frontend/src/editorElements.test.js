@@ -89,3 +89,20 @@ test('sends only changed properties and preserves a chord tone accidental on pit
     pitch: 'F', octave: 3, accidental: '', duration: 1,
   }), { accidental: null, octave: 3, quarter_length: 1 })
 })
+
+test('does not turn a grace note into a timed note during pitch edits', () => {
+  const grace = normalizeElement({
+    id: 'grace',
+    kind: 'note',
+    pitch: 'D',
+    octave: 5,
+    duration: 0,
+    type: 'eighth',
+    grace: true,
+    slash: true,
+  }, 0)
+
+  assert.deepEqual(notePropertyChanges(grace, 'grace', {
+    pitch: 'E', octave: 5, accidental: '', duration: 1,
+  }), { pitch: 'E', accidental: null })
+})

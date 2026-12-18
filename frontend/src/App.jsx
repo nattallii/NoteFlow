@@ -1970,24 +1970,30 @@ export default function App() {
                     </>
                   )}
 
-                  <div className="property-field">
-                    <label className="field-label" htmlFor="property-duration">Тривалість</label>
-                    <select
-                      id="property-duration"
-                      className="input"
-                      value={propDuration}
-                      onChange={(e) => setPropDuration(Number(e.target.value))}
-                    >
-                      {!DURATIONS.some((duration) => duration.value === propDuration) && (
-                        <option value={propDuration}>{propDuration}</option>
-                      )}
-                      {DURATIONS.map((d) => (
-                        <option key={d.value} value={d.value}>
-                          {d.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {selectedElement.grace ? (
+                    <p className="muted-text">
+                      Форшлаг ({selectedElement.type}); без ритмічної тривалості
+                    </p>
+                  ) : (
+                    <div className="property-field">
+                      <label className="field-label" htmlFor="property-duration">Тривалість</label>
+                      <select
+                        id="property-duration"
+                        className="input"
+                        value={propDuration}
+                        onChange={(e) => setPropDuration(Number(e.target.value))}
+                      >
+                        {!DURATIONS.some((duration) => duration.value === propDuration) && (
+                          <option value={propDuration}>{propDuration}</option>
+                        )}
+                        {DURATIONS.map((d) => (
+                          <option key={d.value} value={d.value}>
+                            {d.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <button type="submit" className="btn btn-primary" disabled={busy || !scoreId}>
                     {busy ? 'Збереження…' : 'Застосувати зміни'}
