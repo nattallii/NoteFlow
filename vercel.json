@@ -22,18 +22,6 @@
         }
       ]
     },
-    "music_editor_export_service": {
-      "root": "backend/services/music-editor-export-service",
-      "framework": "fastapi",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "music_recognition_service",
-          "format": "url",
-          "env": "MUSIC_RECOGNITION_SERVICE_URL"
-        }
-      ]
-    },
     "frontend": {
       "root": "frontend",
       "framework": "vite"
@@ -94,15 +82,15 @@
     },
     {
       "source": "/api/v1/scores/(.*)",
-      "destination": { "service": "music_editor_export_service" }
+      "destination": "https://noteflow-production-c59db221.up.railway.app/api/v1/scores/$1"
     },
     {
       "source": "/api/v1/scores",
-      "destination": { "service": "music_editor_export_service" }
+      "destination": "https://noteflow-production-c59db221.up.railway.app/api/v1/scores"
     },
     {
       "source": "/api/v1/exports/(.*)",
-      "destination": { "service": "music_editor_export_service" }
+      "destination": "https://noteflow-production-c59db221.up.railway.app/api/v1/exports/$1"
     },
     {
       "source": "/(.*)",
