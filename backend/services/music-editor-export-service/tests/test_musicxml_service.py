@@ -293,7 +293,8 @@ def test_accept_audiveris_musicxml_with_standard_external_doctype():
 
 
 @pytest.mark.asyncio
-async def test_import_persists_recognized_musicxml_and_initial_score_version():
+@pytest.mark.parametrize("guest", [False, True])
+async def test_import_persists_recognized_musicxml_and_initial_score_version(guest):
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -304,24 +305,29 @@ async def test_import_persists_recognized_musicxml_and_initial_score_version():
     try:
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as db:
-            project_id = uuid.uuid4()
+            project_id = None if guest else uuid.uuid4()
             result_id = uuid.uuid4()
             score = await ScoreService(db).create_score(
-                user_id=7,
+                user_id=None if guest else 7,
                 project_id=project_id,
                 recognition_result_id=result_id,
                 musicxml=MUSICXML,
                 title="Recognized score",
+                guest_session_id="guest-test" if guest else None,
             )
             stored = await db.get(Score, score.id)
             version = await db.get(ScoreVersion, score.current_version_id)
             parsed = MusicXMLService.parse(stored.draft_musicxml_content)
 
             assert stored.project_id == project_id
+            assert stored.user_id == (None if guest else 7)
+            assert stored.guest_session_id == ("guest-test" if guest else None)
+            assert (stored.expires_at is not None) == guest
             assert stored.recognition_result_id == result_id
             assert stored.draft_revision == 1
             assert stored.draft_musicxml_content == MUSICXML
             assert version.version_number == 1
+            assert version.created_by == (None if guest else 7)
             assert version.musicxml_content == MUSICXML
             assert [element.pitch.nameWithOctave for element in parsed.recurse().notes] == ["C4"]
             notation = MusicXMLService.build_notation(parsed, stored.id, stored.draft_revision)

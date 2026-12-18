@@ -94,10 +94,27 @@ installed in the service image for PDF generation.
 
 ## Database migrations
 
+The image also runs `alembic upgrade head` before starting Uvicorn, using
+`EDITOR_DATABASE_URL` for both migrations and application queries. It listens
+on `PORT` when set, or 8000 otherwise. On Railway, build this Dockerfile and
+remove any custom start command that bypasses it; if a start command is needed,
+it must run `alembic upgrade head` successfully before starting Uvicorn.
+Set `EDITOR_DATABASE_URL` to the intended editor database using an async
+SQLAlchemy PostgreSQL URL (`postgresql+asyncpg://...`). Do not use the Docker
+Compose hostname `music_editor_db` outside that network.
+
 ```bash
 cd backend/services/music-editor-export-service
 alembic upgrade head
+python -m app.db.check_score_schema
 ```
+
+The check compares the `scores` columns, types, nullability and server defaults
+with the SQLAlchemy model and exits with an error on differences. It uses the
+same database URL as the service and does not change the schema or data.
+On Railway run it in the editor service environment. If the check fails, verify
+the deployment revision, database URL and `alembic current` before migrating;
+do not use `alembic stamp` to bypass missing migrations.
 
 ## Exports
 
