@@ -77,9 +77,21 @@ async def import_score(
         }))
         return score
     except MusicXMLValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-    except RecognitionClientError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    logger.exception("MusicXML validation failed during score import")
+    raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        str(exc),
+    ) from exc
+
+except RecognitionClientError as exc:
+    logger.exception(
+        "Recognition service failed during score import: %s",
+        exc,
+    )
+    raise HTTPException(
+        status.HTTP_502_BAD_GATEWAY,
+        str(exc),
+    ) from exc
 
 
 @router.get("", response_model=list[ScoreResponse])
