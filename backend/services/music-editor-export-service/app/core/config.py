@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     EXPORT_STORAGE_DIR: str = "/data/editor/exports"
     MUSESCORE_BIN: str = "musescore3"
     MAX_MUSICXML_BYTES: int = 5 * 1024 * 1024
+    GUEST_SESSION_EXPIRE_MINUTES: int = 1440
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 

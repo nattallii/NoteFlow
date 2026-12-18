@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Response, Cookie
+from datetime import datetime, timezone, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import RefreshRequest, Token, UserLogin, UserCreate
@@ -54,12 +55,16 @@ async def create_guest_session(response: Response):
         guest_token,
         httponly=True,
         samesite="lax",
+        secure=False,
         max_age=settings.GUEST_SESSION_EXPIRE_MINUTES * 60,
     )
     return {
-        "guest_token": guest_token,
         "guest_session_id": session_id,
         "token_type": "guest",
+        "expires_at": (
+            datetime.now(timezone.utc)
+            + timedelta(minutes=settings.GUEST_SESSION_EXPIRE_MINUTES)
+        ).isoformat(),
     }
 
 @router.post("/login", response_model=Token)
@@ -72,7 +77,6 @@ async def login(payload: UserLogin, response: Response, db: AsyncSession = Depen
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
-    response.delete_cookie("noteflow_guest", path="/")
     return tokens
 
 @router.post("/register", response_model=Token)
@@ -85,7 +89,6 @@ async def register(payload: UserCreate, response: Response, db: AsyncSession = D
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
-    response.delete_cookie("noteflow_guest", path="/")
     return tokens
 
 
@@ -99,7 +102,6 @@ async def refresh(payload: RefreshRequest, response: Response):
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
-    response.delete_cookie("noteflow_guest", path="/")
     return tokens
 
 

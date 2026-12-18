@@ -1,6 +1,9 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import asyncio
+from datetime import datetime, timezone
+from sqlalchemy import select
 
 from app.api.v1.router import router as v1_router
 
@@ -24,6 +27,42 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 
 
 app.include_router(v1_router, prefix="/api/v1")
+
+
+async def _cleanup_expired_guest_files():
+    from app.db.session import AsyncSessionLocal
+    from app.models.guest_uploaded_file import GuestUploadedFile
+    from app.services.storage_service import StorageService
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            select(GuestUploadedFile).where(
+                GuestUploadedFile.expires_at <= datetime.now(timezone.utc)
+            )
+        )
+        records = list(result.scalars().all())
+        storage = StorageService()
+        for record in records:
+            try:
+                storage.delete(record.storage_path)
+            except Exception:
+                pass
+            await db.delete(record)
+        await db.commit()
+
+
+async def _guest_cleanup_loop():
+    while True:
+        try:
+            await _cleanup_expired_guest_files()
+        except Exception:
+            pass
+        await asyncio.sleep(900)
+
+
+@app.on_event("startup")
+async def start_guest_cleanup():
+    asyncio.create_task(_guest_cleanup_loop())
 
 
 @app.get("/health")

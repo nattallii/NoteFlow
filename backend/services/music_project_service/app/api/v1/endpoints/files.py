@@ -15,6 +15,7 @@ from app.models.guest_uploaded_file import GuestUploadedFile
 from app.core.security import get_current_principal
 from app.core.config import settings
 from app.services.file_validation_service import build_storage_filename, validate_upload
+from app.core.guest_limits import enforce_guest_rate_limit
 
 router = APIRouter(tags=["files"])
 
@@ -27,6 +28,7 @@ async def upload_guest_file(
 ):
     if principal["kind"] != "guest":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "A guest session is required")
+    enforce_guest_rate_limit(principal)
     data, mime_type, extension, page_count = await validate_upload(upload)
     storage_filename, storage_path = build_storage_filename(extension)
     object_name = f"guests/{principal['guest_session_id']}/{storage_path.removeprefix('sheet-music/')}"

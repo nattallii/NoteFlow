@@ -52,6 +52,15 @@ class RecognitionRepository:
         )
         return result.scalar_one_or_none()
 
+    async def active_count_for_guest(self, guest_session_id: str) -> int:
+        result = await self.db.execute(
+            select(RecognitionTask).where(
+                RecognitionTask.guest_session_id == guest_session_id,
+                RecognitionTask.status.in_(("pending", "processing")),
+            )
+        )
+        return len(result.scalars().all())
+
     async def delete(self, task: RecognitionTask) -> None:
         await self.db.delete(task)
         await self.db.commit()

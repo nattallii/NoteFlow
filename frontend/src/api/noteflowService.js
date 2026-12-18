@@ -1,4 +1,4 @@
-import { apiRequest, downloadApiFile } from './client';
+import { apiRequest, downloadApiFile, getToken } from './client';
 
 const API_PREFIX = '/api/v1';
 
@@ -15,6 +15,9 @@ function buildQueryString(params = {}) {
 }
 
 export const noteflowService = {
+  createGuestSession() {
+    return apiRequest(`${API_PREFIX}/auth/guest/session`, { method: 'POST' });
+  },
   getCurrentAccount() {
     return apiRequest(`${API_PREFIX}/auth/me`);
   },
@@ -43,7 +46,8 @@ export const noteflowService = {
     if (!file) throw new Error('Не обрано файл для завантаження.');
     const formData = new FormData();
     formData.append('upload', file, file.name);
-    return apiRequest(`${API_PREFIX}/files`, {
+    const endpoint = getToken() ? `${API_PREFIX}/files` : `${API_PREFIX}/guest/files`;
+    return apiRequest(endpoint, {
       method: 'POST',
       body: formData,
     });
@@ -84,6 +88,11 @@ export const noteflowService = {
     return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    });
+  },
+  claimGuestScore(scoreId) {
+    return apiRequest(`${API_PREFIX}/scores/${encodeURIComponent(scoreId)}/claim`, {
+      method: 'POST',
     });
   },
   deleteScore(scoreId) {

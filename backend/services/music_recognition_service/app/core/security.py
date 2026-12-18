@@ -1,4 +1,5 @@
 import jwt
+import hmac
 from jwt import PyJWTError
 from fastapi import Depends, HTTPException, Header, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -49,5 +50,5 @@ async def get_current_user_id(
 def verify_internal_api_key(x_internal_api_key: str | None = Header(default=None)) -> None:
     if not settings.INTERNAL_API_KEY:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Internal API is not configured")
-    if x_internal_api_key != settings.INTERNAL_API_KEY:
+    if not x_internal_api_key or not hmac.compare_digest(x_internal_api_key, settings.INTERNAL_API_KEY):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid internal API key")

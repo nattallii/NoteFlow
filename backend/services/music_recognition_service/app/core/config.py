@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     OMR_TIMEOUT_SECONDS: int = 900
     MAX_INPUT_SIZE_BYTES: int = 40 * 1024 * 1024
     MAX_PDF_PAGE_COUNT: int = 100
+    GUEST_MAX_CONCURRENT_TASKS: int = 3
+    GUEST_SESSION_EXPIRE_MINUTES: int = 1440
+    GUEST_RATE_LIMIT_REQUESTS: int = 30
+    GUEST_RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     model_config = SettingsConfigDict(
         env_file=".env",

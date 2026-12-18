@@ -564,6 +564,7 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authUsername, setAuthUsername] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getToken()));
+  const [guestSession, setGuestSession] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileError, setFileError] = useState('');
   const [recognitionId, setRecognitionId] = useState('');
@@ -649,6 +650,13 @@ export default function App() {
       ['/create', '/saved', '/login', '/register'].includes(nextRoute) ? nextRoute : '/';
     window.history.pushState(null, '', `#${normalized}`);
     setRoute(normalized);
+  }
+
+  async function ensureGuestSession() {
+    if (isAuthenticated || guestSession) return guestSession;
+    const session = await noteflowService.createGuestSession();
+    setGuestSession(session);
+    return session;
   }
 
   function persistCurrentWork(customTitle = scoreTitle, customElements = elements, customXml = musicXmlText) {
@@ -881,7 +889,23 @@ export default function App() {
       });
       setToken(tokens.access_token);
       setIsAuthenticated(true);
-      setStatusBanner('Вхід виконано.');
+      setGuestSession(null);
+      if (scoreId) {
+        try {
+          await noteflowService.claimGuestScore(scoreId);
+          await noteflowService.createVersion(scoreId, {
+            expected_revision: revisionRef.current,
+            description: `Збережено після реєстрації, ревізія ${revisionRef.current}`,
+          });
+          await noteflowService.createVersion(scoreId, {
+            expected_revision: revisionRef.current,
+            description: `Збережено після входу, ревізія ${revisionRef.current}`,
+          });
+        } catch (error) {
+          setErrorBanner(getApiErrorMessage(error, 'Не вдалося перенести поточну партитуру до акаунта.'));
+        }
+      }
+      setStatusBanner(scoreId ? 'Вхід виконано. Поточну партитуру запропоновано зберегти в акаунті.' : 'Вхід виконано.');
       navigateTo('/create');
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося увійти.'));
@@ -909,7 +933,15 @@ export default function App() {
       });
       setToken(tokens.access_token);
       setIsAuthenticated(true);
-      setStatusBanner('Акаунт створено, вхід виконано.');
+      setGuestSession(null);
+      if (scoreId) {
+        try {
+          await noteflowService.claimGuestScore(scoreId);
+        } catch (error) {
+          setErrorBanner(getApiErrorMessage(error, 'Не вдалося перенести поточну партитуру до акаунта.'));
+        }
+      }
+      setStatusBanner(scoreId ? 'Акаунт створено. Поточну партитуру збережено в акаунті.' : 'Акаунт створено, вхід виконано.');
       navigateTo('/create');
     } catch (err) {
       setErrorBanner(localizeSystemMessage(err?.message, 'Не вдалося зареєструватися.'));
@@ -954,6 +986,14 @@ export default function App() {
           if (mounted) setServerScores(list);
         } else {
           setServerScores([]);
+          if (account.kind === 'guest') {
+            setGuestSession({
+              guest_session_id: account.guest_session_id,
+              token_type: 'guest',
+            });
+          } else {
+            await ensureGuestSession();
+          }
         }
       } catch (err) {
         if (!mounted) return;
@@ -1105,10 +1145,7 @@ export default function App() {
     const validationError = validateUpload(selectedFile);
     setFileError(validationError);
     if (!selectedFile || validationError) return;
-    if (!isAuthenticated) {
-      setErrorBanner('Увійдіть до облікового запису, щоб розпізнати файл.');
-      return;
-    }
+    if (!isAuthenticated) await ensureGuestSession();
     setBusy(true);
     setErrorBanner('');
     setRecognitionStatus('processing');
@@ -1358,7 +1395,8 @@ export default function App() {
 
   function handleSaveArchive() {
     if (!isAuthenticated) {
-      setErrorBanner('Увійдіть до облікового запису, щоб зберегти партитуру.');
+      setErrorBanner('Партитура тимчасова в гостьовій сесії. Увійдіть або зареєструйтесь, щоб зберегти її назавжди.');
+      navigateTo('/login');
       return;
     }
     try {
@@ -1372,7 +1410,8 @@ export default function App() {
 
   async function handleSaveServerScore() {
     if (!isAuthenticated || !scoreId) {
-      setErrorBanner('Увійдіть до облікового запису, щоб зберегти партитуру.');
+      setErrorBanner('Партитура тимчасова в гостьовій сесії. Увійдіть або зареєструйтесь, щоб зберегти її назавжди.');
+      navigateTo('/login');
       return;
     }
     setBusy(true);
@@ -1805,7 +1844,7 @@ export default function App() {
               <p id="file-status" className={fileError ? 'file-error' : 'selected-file-name'} role={fileError ? 'alert' : undefined}>
                 {fileError || selectedFile?.name || 'Файл не вибрано'}
               </p>
-              {!isAuthenticated && <p className="muted-text">Для розпізнавання увійдіть до облікового запису.</p>}
+              {!isAuthenticated && <p className="muted-text">Гостьова сесія тимчасова. Розпізнавання доступне без реєстрації.</p>}
             </form>
           </section>
 

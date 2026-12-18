@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import secrets
 import uuid
 
 import jwt
@@ -31,7 +32,7 @@ def create_refresh_token(id: int) -> str:
 
 
 def create_guest_token(session_id: str | None = None) -> tuple[str, str]:
-    session_id = session_id or str(uuid.uuid4())
+    session_id = session_id or secrets.token_urlsafe(32)
     payload = {
         "sub": session_id,
         "type": "guest",

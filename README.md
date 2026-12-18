@@ -40,8 +40,9 @@ guest JWT and HttpOnly cookie and expire after
 `GUEST_SESSION_EXPIRE_MINUTES` (default 24 hours).
 
 Permanent projects, project files, saved scores, and versions remain JWT
-protected. Guest-to-account migration is not yet implemented; guests should
-save/export their work before their session expires.
+protected. A guest can claim the active recognized score after login or
+registration, after which the current temporary score becomes an account score
+and can be saved as a permanent version.
 
 ## Technology Stack
 

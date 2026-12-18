@@ -16,7 +16,7 @@ class ScoreVersionResponse(BaseModel):
     score_id: uuid.UUID
     version_number: int
     description: str | None
-    created_by: int
+    created_by: int | None
     musicxml_content: str
     created_at: datetime
 

@@ -16,6 +16,7 @@ from app.schemas.recognition import (
 from app.services.recognition_service import RecognitionService
 from app.services.storage_service import StorageService
 from app.workers.recognition_tasks import process_recognition_task
+from app.core.guest_limits import enforce_guest_rate_limit
 
 router = APIRouter(prefix="/recognition", tags=["recognition"])
 logger = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ async def create_recognition(
     principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ):
+    enforce_guest_rate_limit(principal)
     if principal["kind"] == "guest":
         task = await RecognitionService(db).create_guest(payload.file_id, principal["guest_session_id"])
     else:
@@ -52,6 +54,7 @@ async def get_recognition(
     principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ):
+    enforce_guest_rate_limit(principal)
     service = RecognitionService(db)
     if principal["kind"] == "guest":
         return await service.get_guest(recognition_id, principal["guest_session_id"])
@@ -64,6 +67,7 @@ async def get_recognition_result(
     principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ):
+    enforce_guest_rate_limit(principal)
     service = RecognitionService(db)
     task = (
         await service.get_guest(recognition_id, principal["guest_session_id"])
@@ -98,6 +102,7 @@ async def download_recognition(
     principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
 ):
+    enforce_guest_rate_limit(principal)
     service = RecognitionService(db)
     task = (
         await service.get_guest(recognition_id, principal["guest_session_id"])
@@ -129,10 +134,14 @@ async def download_recognition(
 @router.post("/{recognition_id}/retry", response_model=RecognitionTaskOut)
 async def retry_recognition(
     recognition_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    task = await RecognitionService(db).retry(recognition_id, user_id)
+    service = RecognitionService(db)
+    if principal["kind"] == "guest":
+        task = await service.retry_guest(recognition_id, principal["guest_session_id"])
+    else:
+        task = await service.retry(recognition_id, principal["user_id"])
     process_recognition_task.delay(str(task.id))
     return task
 
@@ -140,7 +149,11 @@ async def retry_recognition(
 @router.delete("/{recognition_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_recognition(
     recognition_id: uuid.UUID,
+    principal=Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
-    user_id: int = Depends(get_current_user_id),
 ):
-    await RecognitionService(db).delete(recognition_id, user_id)
+    service = RecognitionService(db)
+    if principal["kind"] == "guest":
+        await service.delete_guest(recognition_id, principal["guest_session_id"])
+    else:
+        await service.delete(recognition_id, principal["user_id"])

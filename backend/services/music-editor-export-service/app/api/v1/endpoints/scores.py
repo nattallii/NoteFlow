@@ -132,6 +132,27 @@ async def get_score(
     return await owned_score(ScoreService(db), score_id, principal)
 
 
+@router.post("/{score_id}/claim", response_model=ScoreResponse)
+async def claim_guest_score(
+    score_id: uuid.UUID,
+    principal=Depends(get_current_principal),
+    db: AsyncSession = Depends(get_db),
+):
+    if principal["kind"] != "user":
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authorization is required to save a score")
+    service = ScoreService(db)
+    guest_session_id = principal.get("guest_session_id")
+    if not guest_session_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No active guest session is available")
+    score = await service.get_guest_score(score_id, guest_session_id, for_update=True)
+    score.user_id = principal["user_id"]
+    score.guest_session_id = None
+    score.expires_at = None
+    await db.commit()
+    await db.refresh(score)
+    return score
+
+
 @router.patch("/{score_id}", response_model=ScoreResponse)
 async def update_score(
     score_id: uuid.UUID,

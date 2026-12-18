@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -8,8 +9,23 @@ from fastapi import HTTPException
 
 from app.api.v1.endpoints import scores
 from app.schemas.score import ImportScoreRequest
+from app.schemas.version import ScoreVersionResponse
 from app.services.musicxml_service import MusicXMLValidationError
 from app.services.recognition_client import RecognitionClient, RecognitionClientError
+
+
+def test_guest_score_version_response_accepts_null_creator():
+    response = ScoreVersionResponse(
+        id=uuid.uuid4(),
+        score_id=uuid.uuid4(),
+        version_number=1,
+        description=None,
+        created_by=None,
+        musicxml_content="<score/>",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    assert response.created_by is None
 
 
 @pytest.mark.asyncio

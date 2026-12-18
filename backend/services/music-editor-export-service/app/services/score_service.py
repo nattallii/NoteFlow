@@ -1,6 +1,6 @@
 import uuid
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -12,6 +12,7 @@ from music21.note import Note, Rest
 from music21.pitch import Pitch
 
 from app.core.exceptions import conflict, forbidden, not_found
+from app.core.config import settings
 from app.models.export import ExportJob
 from app.models.score import Score, ScoreVersion
 from app.services.musicxml_service import MusicXMLService
@@ -88,6 +89,10 @@ class ScoreService:
             title=score_title,
             draft_musicxml_content=musicxml,
             draft_revision=1,
+            expires_at=(
+                datetime.now(timezone.utc) + timedelta(minutes=settings.GUEST_SESSION_EXPIRE_MINUTES)
+                if guest_session_id else None
+            ),
         )
         self.db.add(score)
         await self.db.flush()

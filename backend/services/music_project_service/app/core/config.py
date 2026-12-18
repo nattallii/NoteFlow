@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 20 * 1024 * 1024
     MAX_PDF_PAGE_COUNT: int = 100
     GUEST_SESSION_EXPIRE_MINUTES: int = 1440
+    GUEST_RATE_LIMIT_REQUESTS: int = 30
+    GUEST_RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     RECOGNITION_SERVICE_URL: str = "http://music_recognition_service:8000"
     INTERNAL_API_KEY: str = ""

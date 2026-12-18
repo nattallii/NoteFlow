@@ -24,7 +24,24 @@ async def get_current_principal(
         if token_type == "guest":
             return {"kind": "guest", "guest_session_id": subject, "token": token}
         if token_type == "access":
-            return {"kind": "user", "user_id": int(subject), "token": token}
+            guest_session_id = None
+            if guest_cookie:
+                try:
+                    guest_payload = jwt.decode(
+                        guest_cookie,
+                        settings.JWT_SECRET,
+                        algorithms=[settings.JWT_ALG],
+                    )
+                    if guest_payload.get("type") == "guest":
+                        guest_session_id = str(guest_payload.get("sub") or "")
+                except (PyJWTError, KeyError, TypeError, ValueError):
+                    guest_session_id = None
+            return {
+                "kind": "user",
+                "user_id": int(subject),
+                "token": token,
+                "guest_session_id": guest_session_id,
+            }
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token type")
     except HTTPException:
         raise
