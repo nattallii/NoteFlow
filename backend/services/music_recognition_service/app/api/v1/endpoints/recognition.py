@@ -1,7 +1,6 @@
 import hmac
 import logging
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,12 +76,17 @@ async def get_recognition_result(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, task.error_message or "Recognition failed")
     if task.result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recognition result not found")
-    result_path = Path(task.result.musicxml_storage_path)
-    if not result_path.is_file() or result_path.stat().st_size != task.result.file_size:
-        logger.error(
-            "Recognition task %s has missing or incomplete MusicXML result %s",
-            task.id,
-            task.result.id,
+    storage = StorageService()
+    try:
+        result_size = storage.get_size(task.result.musicxml_storage_path)
+        if result_size != task.result.file_size:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Persisted MusicXML result is unavailable")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception(
+            "Failed to verify MusicXML result",
+            extra={"recognition_id": str(recognition_id)},
         )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Persisted MusicXML result is unavailable")
     return RecognitionResultResponse(task_status=task.status, result=task.result)
@@ -102,16 +106,21 @@ async def download_recognition(
     )
     if task.status != "completed" or task.result is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Recognition result is not available")
-    path = Path(task.result.musicxml_storage_path)
-    if not path.is_file() or path.stat().st_size != task.result.file_size:
-        logger.error(
-            "Recognition task %s has missing or incomplete MusicXML result %s",
-            task.id,
-            task.result.id,
+    storage = StorageService()
+    try:
+        content = storage.read(task.result.musicxml_storage_path)
+        if len(content) != task.result.file_size:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Persisted MusicXML result is unavailable")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception(
+            "Failed to download MusicXML result",
+            extra={"recognition_id": str(recognition_id)},
         )
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "MusicXML result not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Persisted MusicXML result is unavailable")
     return Response(
-        content=path.read_bytes(),
+        content=content,
         media_type="application/vnd.recordare.musicxml+xml",
         headers={"Content-Disposition": f'attachment; filename="{task.result.result_filename}"'},
     )
